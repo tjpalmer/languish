@@ -4,9 +4,10 @@
 //   node scripts/src/counts.ts [options]      (or: npm run counts -- [options])
 //
 // Options:
-//   --langs Python,Go       languages to fetch (default: every key in keys.csv)
-//   --langs-file FILE       CSV whose first column lists languages (header row
-//                           skipped); default scripts/data/keys.csv
+//   --langs Python,Go       languages to fetch (default: the keys in keys.csv
+//                           whose collect column isn't "no")
+//   --langs-file FILE       CSV whose first column lists languages, with a
+//                           header row; default scripts/data/keys.csv
 //   --years 2008-2026       years, as a range or list (default: 2008 on)
 //   --quarters 1,3          quarters within each year (default: 1-4)
 //   --metrics prs,issues    metrics to fetch (default: all in METRICS)
@@ -14,6 +15,9 @@
 //   --refetch               fetch the selected values again and replace them
 //                           (after a query changes); a stopped refetch starts
 //                           over, so narrow it with the options above
+//   --check-active          instead of fetching counts, check which languages
+//                           are active and write the collect and checked
+//                           columns of the langs file (see checkActive)
 //   --dry-run               list what would be fetched, then stop
 //
 // Set GITHUB_TOKEN for 30 search requests a minute instead of 10. Only
@@ -71,6 +75,8 @@ interface Table {
 
 interface Options {
   langs: string[];
+  langsFile: string;
+  checkActive: boolean;
   years: number[];
   quarters: number[];
   metrics: typeof METRICS;
@@ -81,6 +87,7 @@ interface Options {
 
 async function main() {
   let options = parseArgs(process.argv.slice(2));
+  if (options.checkActive) return checkActive(options);
   let table = load(options.out);
   for (let metric of METRICS) {
     if (!table.keys.includes(metric.name)) {
@@ -99,7 +106,8 @@ async function main() {
         let row = index.get(`${lang}\t${year}Q${quarter}`);
         for (let metric of options.metrics) {
           let value = row?.[table.keys.indexOf(metric.name)];
-          if (value == null || options.refetch) todo.push([lang, year, quarter, metric]);
+          if (value == null || options.refetch)
+            todo.push([lang, year, quarter, metric]);
         }
       }
     }
@@ -148,14 +156,102 @@ function query(
   year: number,
   quarter: number,
 ) {
-  let month = 3 * quarter - 2;
-  let from = `${year}-${pad(month)}-01`;
-  let lastDay = new Date(Date.UTC(year, month + 2, 0)).getUTCDate();
-  let to = `${year}-${pad(month + 2)}-${pad(lastDay)}`;
+  return fill(
+    metric,
+    lang,
+    quarterStart(year, quarter),
+    quarterEnd(year, quarter),
+  );
+}
+
+function fill(
+  metric: (typeof METRICS)[number],
+  lang: string,
+  from: string,
+  to: string,
+) {
   return metric.query
     .replaceAll("{lang}", JSON.stringify(lang))
     .replaceAll("{from}", from)
     .replaceAll("{to}", to);
+}
+
+function quarterStart(year: number, quarter: number) {
+  return `${year}-${pad(3 * quarter - 2)}-01`;
+}
+
+function quarterEnd(year: number, quarter: number) {
+  let month = 3 * quarter;
+  let lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${pad(month)}-${pad(lastDay)}`;
+}
+
+// The user's activity rule: collect a language if it had a commented issue in
+// the latest finished quarter, or else in any of the 3 quarters before it. So
+// one search over those 4 quarters decides it. Every language in the langs
+// file is checked (or those named by --langs), including collect=no ones, so
+// a language that comes back is collected again. Languages already checked for
+// this quarter are skipped unless --refetch.
+async function checkActive(options: Options) {
+  let metric = METRICS.find((metric) => metric.name == "issuesCommented")!;
+  let now = new Date();
+  // Index of the latest finished quarter, counting year * 4 + (quarter - 1).
+  let last = now.getUTCFullYear() * 4 + Math.floor(now.getUTCMonth() / 3) - 1;
+  let first = last - 3;
+  let checked = `${Math.floor(last / 4)}Q${(last % 4) + 1}`;
+  let from = quarterStart(Math.floor(first / 4), (first % 4) + 1);
+  let to = quarterEnd(Math.floor(last / 4), (last % 4) + 1);
+  let csv = readCsv(options.langsFile);
+  for (let column of ["collect", "checked"]) {
+    if (!csv.header.includes(column)) {
+      csv.header.push(column);
+      for (let row of csv.rows) row.push("");
+    }
+  }
+  let collectColumn = csv.header.indexOf("collect");
+  let checkedColumn = csv.header.indexOf("checked");
+  let rows = new Map(csv.rows.map((row) => [row[0], row]));
+  let missing = options.langs.filter((lang) => !rows.has(lang));
+  if (missing.length)
+    fail(`not in ${options.langsFile}: ${missing.join(", ")}`);
+  let todo = options.langs.filter(
+    (lang) => options.refetch || rows.get(lang)![checkedColumn] != checked,
+  );
+  console.error(
+    `${todo.length} languages to check for ${from}..${to},` +
+      ` about ${formatTime((todo.length * GAP_MS) / 1000)}` +
+      ` (${TOKEN ? "with" : "without"} a token)`,
+  );
+  if (options.dryRun) {
+    for (let lang of todo) console.log(fill(metric, lang, from, to));
+    return;
+  }
+  if (!todo.length) return;
+  // GitHub ignores a language it doesn't know, matching every issue instead.
+  // So compare with the count for all languages to catch such names.
+  let all = await fetchCount(
+    fill(metric, "", from, to).replace('language:"" ', ""),
+  );
+  if (all == null) fail("couldn't count issues for all languages");
+  console.error(`all languages: ${all}`);
+  let done = 0;
+  for (let lang of todo) {
+    let count = await fetchCount(fill(metric, lang, from, to));
+    done += 1;
+    if (count == null) {
+      console.error(`${done}/${todo.length} ${lang}: skipped`);
+      continue;
+    }
+    let unknown = count > all / 2;
+    let row = rows.get(lang)!;
+    row[collectColumn] = count > 0 && !unknown ? "yes" : "no";
+    row[checkedColumn] = checked;
+    writeCsv(options.langsFile, csv);
+    console.error(
+      `${done}/${todo.length} ${lang}: ${count}` +
+        (unknown ? " (not a GitHub language)" : ""),
+    );
+  }
 }
 
 let nextRequest = 0;
@@ -247,6 +343,8 @@ function parseArgs(args: string[]): Options {
   let now = new Date().getUTCFullYear();
   let options: Options = {
     langs: [],
+    langsFile: "scripts/data/keys.csv",
+    checkActive: false,
     years: range(FIRST_YEAR, now),
     quarters: [1, 2, 3, 4],
     metrics: METRICS,
@@ -254,7 +352,6 @@ function parseArgs(args: string[]): Options {
     refetch: false,
     dryRun: false,
   };
-  let langsFile = "scripts/data/keys.csv";
   for (let i = 0; i < args.length; i++) {
     let arg = args[i];
     let value = () => {
@@ -266,7 +363,7 @@ function parseArgs(args: string[]): Options {
         .split(",")
         .map((lang) => lang.trim());
     } else if (arg == "--langs-file") {
-      langsFile = value();
+      options.langsFile = value();
     } else if (arg == "--years") {
       options.years = parseNumbers(value());
     } else if (arg == "--quarters") {
@@ -281,6 +378,8 @@ function parseArgs(args: string[]): Options {
       if (unknown.length) fail(`unknown metric: ${unknown.join(", ")}`);
     } else if (arg == "--out") {
       options.out = value();
+    } else if (arg == "--check-active") {
+      options.checkActive = true;
     } else if (arg == "--refetch") {
       options.refetch = true;
     } else if (arg == "--dry-run") {
@@ -290,19 +389,70 @@ function parseArgs(args: string[]): Options {
     }
   }
   if (!options.langs.length) {
-    options.langs = readFirstColumn(langsFile);
+    // Counts skip languages marked collect=no; activity checks cover all.
+    let csv = readCsv(options.langsFile);
+    let collect = csv.header.indexOf("collect");
+    options.langs = csv.rows
+      .filter((row) => options.checkActive || row[collect] != "no")
+      .map((row) => row[0]);
   }
   return options;
 }
 
-function readFirstColumn(path: string) {
-  let lines = fs.readFileSync(path, "utf8").split(/\r?\n/).slice(1);
-  return lines
-    .map((line) => {
-      let match = line.match(/^"((?:[^"]|"")*)"|^([^,]*)/)!;
-      return match[1] != null ? match[1].replaceAll('""', '"') : match[2];
-    })
-    .filter((name) => name.trim());
+interface Csv {
+  header: string[];
+  rows: string[][];
+}
+
+// Reads a CSV file with a header row. Blank lines are skipped, and short rows
+// are padded to the header's length.
+function readCsv(path: string): Csv {
+  let text = fs.readFileSync(path, "utf8");
+  let records = [] as string[][];
+  let record = [] as string[];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    let char = text[i];
+    if (quoted) {
+      if (char == '"' && text[i + 1] == '"') {
+        field += '"';
+        i += 1;
+      } else if (char == '"') {
+        quoted = false;
+      } else {
+        field += char;
+      }
+    } else if (char == '"') {
+      quoted = true;
+    } else if (char == ",") {
+      record.push(field);
+      field = "";
+    } else if (char == "\n" || char == "\r") {
+      if (char == "\r" && text[i + 1] == "\n") i += 1;
+      record.push(field);
+      if (record.some((value) => value.trim())) records.push(record);
+      record = [];
+      field = "";
+    } else {
+      field += char;
+    }
+  }
+  record.push(field);
+  if (record.some((value) => value.trim())) records.push(record);
+  let [header, ...rows] = records;
+  for (let row of rows) while (row.length < header.length) row.push("");
+  return { header, rows };
+}
+
+// Writes every value quoted, with LF line ends, as keys.csv has them.
+function writeCsv(path: string, csv: Csv) {
+  let line = (values: string[]) =>
+    values.map((value) => `"${value.replaceAll('"', '""')}"`).join(",");
+  let text = [csv.header, ...csv.rows].map(line).join("\n") + "\n";
+  let temp = `${path}.tmp`;
+  fs.writeFileSync(temp, text);
+  fs.renameSync(temp, path);
 }
 
 function parseNumbers(text: string) {
