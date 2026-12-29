@@ -1,5 +1,5 @@
 // 1:1 port of index.ts from the non-preact version
-import tables from "data.json";
+import tables from "./data.json";
 import { murmur3 } from "murmurhash-js";
 
 export interface CoreMetrics {

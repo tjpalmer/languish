@@ -2,10 +2,9 @@
 /dev/
 /node_modules/
 /notes/
-/scripts/bin/
 /src/data/data.json
 *.swp
-/build
+/dist
 src/data.json
 bq-*.csv
 *.pyc

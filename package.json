@@ -3,12 +3,13 @@
   "version": "0.0.1",
   "description": "plot programming language statistics",
   "homepage": "https://tjpalmer.github.io/languish",
+  "type": "module",
   "scripts": {
-    "start": "npm run build-merge && cra-preact start",
-    "build": "npm run build-merge && cra-preact build",
-    "build-merge": "tsc --project scripts && npm run merge",
+    "dev": "npm run merge && vite",
+    "build": "npm run merge && vite build",
+    "preview": "vite preview",
     "format": "prettier --write src/ scripts/src/",
-    "merge": "node scripts/bin/merge.js > src/data.json"
+    "merge": "node scripts/src/merge.ts > src/data.json"
   },
   "repository": {
     "type": "git",
@@ -19,27 +20,18 @@
   "bugs": {
     "url": "https://github.com/tjpalmer/languish/issues"
   },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "devDependencies": {
-    "@types/chart.js": "^2.9.16",
-    "@types/murmurhash-js": "^1.0.3",
-    "@types/node": "^13.9.2",
-    "@types/react": "^16.9.25",
-    "@types/react-dom": "^16.9.5",
-    "cra-preact": "^0.4.0",
-    "prettier": "^2.0.4",
-    "react-scripts": "^3.4.3",
-    "typescript": "^3.8.3"
+    "@solidjs/vite-plugin": "^3.0.1",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.6"
   },
   "dependencies": {
-    "chart.js": "^2.9.3",
+    "@solidjs/web": "^2.0.6",
+    "chart.js": "^4.6.4",
     "murmurhash-js": "^1.0.0",
-    "react": "^16.13.1",
-    "react-dom": "^16.13.1"
-  },
-  "browserslist": [
-    "> 5%"
-  ],
-  "eslintConfig": {
-    "extends": "react-app"
+    "solid-js": "^2.0.6"
   }
 }

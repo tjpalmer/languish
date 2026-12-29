@@ -1,91 +1,88 @@
-import { useGlobal } from "context";
-import { clx } from "helpers";
-import React, { useMemo, useRef } from "react";
+import { createMemo, For, untrack } from "solid-js";
+import {
+  emptyList,
+  langList,
+  resetList,
+  searchTerm,
+  selectedLangs,
+  toggleTrimmed,
+  trimmed,
+  updateSearchTerm,
+} from "../state";
 import LangItem from "./LangItem";
 
 const LangList = () => {
-  const global = useGlobal();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const langsToRender = useMemo(() => {
-    const lowerCaseSearchTerm = global.searchTerm.toLowerCase();
+  const langsToRender = createMemo(() => {
+    const lowerCaseSearchTerm = searchTerm().toLowerCase();
 
     // if trimmed filter out the non-selected langs + those that do not match the query
-    if (global.trimmed) {
-      return global.langList.filter(
+    if (trimmed()) {
+      // Selection changes don't retrim, so deselected langs stay listed for
+      // reselection until something else changes the list.
+      const selected = untrack(selectedLangs);
+      return langList().filter(
         (lang) =>
-          global.selectedLangs.has(lang.name) &&
-          lang.name.toLowerCase().includes(lowerCaseSearchTerm)
+          selected.has(lang.name) &&
+          lang.name.toLowerCase().includes(lowerCaseSearchTerm),
       );
     }
 
     // filter out those do not match the query
-    return global.langList.filter((lang) =>
-      lang.name.toLowerCase().includes(lowerCaseSearchTerm)
+    return langList().filter((lang) =>
+      lang.name.toLowerCase().includes(lowerCaseSearchTerm),
     );
-  }, [
-    global.trimmed,
-    global.selectedLangs,
-    global.langList,
-    global.searchTerm,
-  ]);
+  });
 
   return (
-    <div className="legend">
-      <div className="list">
-        <div className="listScroll">
-          <div className="listBox">
+    <div class="legend">
+      <div class="list">
+        <div class="listScroll">
+          <div class="listBox">
             <table>
-              {langsToRender.map((lang) => (
-                <LangItem
-                  {...lang}
-                  key={lang.name}
-                  onClick={global.toggleSelected}
-                  onMouseOver={global.setHighlighted}
-                  onMouseOut={global.setHighlighted}
-                  selected={global.selectedLangs.has(lang.name)}
-                />
-              ))}
+              <For each={langsToRender()}>
+                {(lang) => (
+                  <LangItem
+                    lang={lang}
+                    selected={selectedLangs().has(lang.name)}
+                  />
+                )}
+              </For>
             </table>
           </div>
         </div>
       </div>
-      <div className="tools">
+      <div class="tools">
         <div
-          className="clear interactive"
-          onClick={global.emptyList}
+          class="clear interactive"
+          onClick={emptyList}
           title="Clear all language selections"
         >
           Empty
         </div>
         <div
-          className="reset interactive"
-          onClick={global.resetList}
+          class="reset interactive"
+          onClick={resetList}
           title="Reset to originally selected languages"
         >
           Reset
         </div>
         <div
-          className={clx("trim interactive", global.trimmed && "checked")}
-          onClick={global.toggleTrimmed}
+          class={["trim interactive", { checked: trimmed() }]}
+          onClick={toggleTrimmed}
           title="Toggle showing selected vs all languages"
         >
           Trim
         </div>
       </div>
-      <label className="query">
+      <label class="query">
         <span
-          className={clx(
-            "queryClear",
-            global.searchTerm ? "icon-close" : "icon-search"
-          )}
-          onClick={() => global.updateSearchTerm("")}
+          class={["queryClear", searchTerm() ? "icon-close" : "icon-search"]}
+          onClick={() => updateSearchTerm("")}
         ></span>
         <input
-          ref={inputRef}
           title="Filter by name"
-          value={global.searchTerm}
-          onChange={(e) => global.updateSearchTerm(e.target.value)}
+          value={searchTerm()}
+          onInput={(e) => updateSearchTerm(e.currentTarget.value)}
         />
       </label>
     </div>
