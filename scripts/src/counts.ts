@@ -11,17 +11,23 @@
 //   --quarters 1,3          quarters within each year (default: 1-4)
 //   --metrics prs,issues    metrics to fetch (default: all in METRICS)
 //   --out FILE              data file (default: scripts/data/counts.json)
+//   --refetch               fetch the selected values again and replace them
+//                           (after a query changes); a stopped refetch starts
+//                           over, so narrow it with the options above
 //   --dry-run               list what would be fetched, then stop
 //
 // Set GITHUB_TOKEN for 30 search requests a minute instead of 10. Only
-// finished quarters are fetched. Values already in the data file are kept
-// and skipped, so a run can be stopped and restarted at any time.
+// finished quarters are fetched. Without --refetch, values already in the
+// data file are kept and skipped, so a run can be stopped and restarted at
+// any time.
 
 import fs from "node:fs";
 
 // Bot accounts left out of every count. Renovate also opens Dependency
-// Dashboard issues, so issues exclude them too.
-const NO_BOTS = "-author:app/dependabot -author:app/renovate";
+// Dashboard issues, so issues exclude them too. GoogleCodeExporter filed
+// millions of issues for projects moved from Google Code in 2015-2016.
+const NO_BOTS =
+  "-author:app/dependabot -author:app/renovate -author:GoogleCodeExporter";
 
 // One entry per count. {lang}, {from} and {to} are filled in per value.
 const METRICS = [
@@ -42,6 +48,15 @@ const METRICS = [
     name: "issuesCommented",
     query: `is:issue language:{lang} created:{from}..{to} comments:>0 ${NO_BOTS}`,
   },
+  // And with at least three comments: some discussion, not just a reply.
+  {
+    name: "prsDiscussed",
+    query: `is:pr language:{lang} created:{from}..{to} comments:>2 ${NO_BOTS}`,
+  },
+  {
+    name: "issuesDiscussed",
+    query: `is:issue language:{lang} created:{from}..{to} comments:>2 ${NO_BOTS}`,
+  },
 ];
 
 const TOKEN = process.env.GITHUB_TOKEN;
@@ -60,6 +75,7 @@ interface Options {
   quarters: number[];
   metrics: typeof METRICS;
   out: string;
+  refetch: boolean;
   dryRun: boolean;
 }
 
@@ -83,7 +99,7 @@ async function main() {
         let row = index.get(`${lang}\t${year}Q${quarter}`);
         for (let metric of options.metrics) {
           let value = row?.[table.keys.indexOf(metric.name)];
-          if (value == null) todo.push([lang, year, quarter, metric]);
+          if (value == null || options.refetch) todo.push([lang, year, quarter, metric]);
         }
       }
     }
@@ -117,8 +133,8 @@ async function main() {
       table.rows.push(row);
     }
     let column = table.keys.indexOf(metric.name);
-    // Never overwrite: history stays as first fetched.
-    if (row[column] == null) row[column] = count;
+    // Never overwrite unless asked: history stays as first fetched.
+    if (row[column] == null || options.refetch) row[column] = count;
     save(options.out, table);
     console.error(
       `${done}/${todo.length} ${metric.name} ${lang} ${date}: ${count}`,
@@ -235,6 +251,7 @@ function parseArgs(args: string[]): Options {
     quarters: [1, 2, 3, 4],
     metrics: METRICS,
     out: "scripts/data/counts.json",
+    refetch: false,
     dryRun: false,
   };
   let langsFile = "scripts/data/keys.csv";
@@ -264,6 +281,8 @@ function parseArgs(args: string[]): Options {
       if (unknown.length) fail(`unknown metric: ${unknown.join(", ")}`);
     } else if (arg == "--out") {
       options.out = value();
+    } else if (arg == "--refetch") {
+      options.refetch = true;
     } else if (arg == "--dry-run") {
       options.dryRun = true;
     } else {
