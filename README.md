@@ -23,6 +23,11 @@
 - *Limitation:* Works on my phone, but not carefully tailored for mobile
 
 
+## Data notes
+
+- [Data experiments](experiments/README.md): why the new data comes from GitHub issue search, and what was tried and left out
+
+
 ## Credits
 
 - Uses icons from [Feather Icons](https://feathericons.com/) and [Font Awesome](https://fontawesome.com/), via [IcoMoon](https://icomoon.io/)

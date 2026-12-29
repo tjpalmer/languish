@@ -8,16 +8,21 @@
 //                           whose collect column isn't "no")
 //   --langs-file FILE       CSV whose first column lists languages, with a
 //                           header row; default scripts/data/keys.csv
-//   --years 2008-2026       years, as a range or list (default: 2008 on)
+//   --years 2011-2026       years, as a range or list (default: 2011 on)
 //   --quarters 1,3          quarters within each year (default: 1-4)
-//   --metrics prs,issues    metrics to fetch (default: all in METRICS)
+//   --metrics prs,issues    metrics to fetch, in this order (default:
+//                           DEFAULT_METRICS); each is fetched for all its
+//                           languages and quarters before the next
 //   --out FILE              data file (default: scripts/data/counts.json)
 //   --refetch               fetch the selected values again and replace them
 //                           (after a query changes); a stopped refetch starts
 //                           over, so narrow it with the options above
 //   --check-active          instead of fetching counts, check which languages
-//                           are active and write the collect and checked
-//                           columns of the langs file (see checkActive)
+//                           are active and write the collect, checked and
+//                           yearIssues columns of the langs file (see
+//                           checkActive)
+//   --min-year-issues 5     commented issues a language needs in the checked
+//                           year to be collected (default: 5)
 //   --dry-run               list what would be fetched, then stop
 //
 // Set GITHUB_TOKEN for 30 search requests a minute instead of 10. Only
@@ -63,10 +68,14 @@ const METRICS = [
   },
 ];
 
+// The user's priority: commented issues first, then commented PRs. The rest
+// only when named with --metrics.
+const DEFAULT_METRICS = ["issuesCommented", "prsCommented"];
+
 const TOKEN = process.env.GITHUB_TOKEN;
 const GAP_MS = TOKEN ? 2100 : 8000;
 const RETRIES = 5;
-const FIRST_YEAR = 2008;
+const FIRST_YEAR = 2011;
 
 interface Table {
   keys: string[];
@@ -80,6 +89,7 @@ interface Options {
   years: number[];
   quarters: number[];
   metrics: typeof METRICS;
+  minYearIssues: number;
   out: string;
   refetch: boolean;
   dryRun: boolean;
@@ -97,24 +107,33 @@ async function main() {
   }
   let index = new Map<string, (string | number | null)[]>();
   for (let row of table.rows) index.set(`${row[0]}\t${row[1]}`, row);
-  // Quarter-major order, so a partial run still has whole quarters to compare.
+  // Metric-major, in the order asked, so the most wanted metric finishes
+  // first. Within each, quarter-major, so a partial run still has whole
+  // quarters to compare.
   let todo = [] as [string, number, number, (typeof METRICS)[number]][];
-  for (let year of options.years) {
-    for (let quarter of options.quarters) {
-      if (!isFinished(year, quarter)) continue;
-      for (let lang of options.langs) {
-        let row = index.get(`${lang}\t${year}Q${quarter}`);
-        for (let metric of options.metrics) {
+  for (let metric of options.metrics) {
+    let before = todo.length;
+    for (let year of options.years) {
+      for (let quarter of options.quarters) {
+        if (!isFinished(year, quarter)) continue;
+        for (let lang of options.langs) {
+          let row = index.get(`${lang}\t${year}Q${quarter}`);
           let value = row?.[table.keys.indexOf(metric.name)];
           if (value == null || options.refetch)
             todo.push([lang, year, quarter, metric]);
         }
       }
     }
+    let count = todo.length - before;
+    console.error(
+      `${metric.name}: ${count} values, about` +
+        ` ${formatTime((count * GAP_MS) / 1000)}`,
+    );
   }
   let seconds = (todo.length * GAP_MS) / 1000;
   console.error(
-    `${todo.length} values to fetch, about ${formatTime(seconds)}` +
+    `${todo.length} values to fetch for ${options.langs.length} languages,` +
+      ` about ${formatTime(seconds)}` +
       ` (${TOKEN ? "with" : "without"} a token)`,
   );
   if (options.dryRun) {
@@ -186,12 +205,14 @@ function quarterEnd(year: number, quarter: number) {
   return `${year}-${pad(month)}-${pad(lastDay)}`;
 }
 
-// The user's activity rule: collect a language if it had a commented issue in
-// the latest finished quarter, or else in any of the 3 quarters before it. So
-// one search over those 4 quarters decides it. Every language in the langs
+// The user's activity rule: collect a language if it had at least
+// --min-year-issues commented issues (default 5) in the year through the
+// latest finished quarter. One search over those 4 quarters decides it, and
+// its count is kept in the yearIssues column. Every language in the langs
 // file is checked (or those named by --langs), including collect=no ones, so
 // a language that comes back is collected again. Languages already checked for
-// this quarter are skipped unless --refetch.
+// this quarter are skipped unless --refetch, but the threshold is applied to
+// their kept counts again, so a new --min-year-issues needs no refetch.
 async function checkActive(options: Options) {
   let metric = METRICS.find((metric) => metric.name == "issuesCommented")!;
   let now = new Date();
@@ -202,7 +223,7 @@ async function checkActive(options: Options) {
   let from = quarterStart(Math.floor(first / 4), (first % 4) + 1);
   let to = quarterEnd(Math.floor(last / 4), (last % 4) + 1);
   let csv = readCsv(options.langsFile);
-  for (let column of ["collect", "checked"]) {
+  for (let column of ["collect", "checked", "yearIssues"]) {
     if (!csv.header.includes(column)) {
       csv.header.push(column);
       for (let row of csv.rows) row.push("");
@@ -210,12 +231,15 @@ async function checkActive(options: Options) {
   }
   let collectColumn = csv.header.indexOf("collect");
   let checkedColumn = csv.header.indexOf("checked");
+  let yearColumn = csv.header.indexOf("yearIssues");
   let rows = new Map(csv.rows.map((row) => [row[0], row]));
   let missing = options.langs.filter((lang) => !rows.has(lang));
   if (missing.length)
     fail(`not in ${options.langsFile}: ${missing.join(", ")}`);
+  let isChecked = (row: string[]) =>
+    row[checkedColumn] == checked && row[yearColumn] != "";
   let todo = options.langs.filter(
-    (lang) => options.refetch || rows.get(lang)![checkedColumn] != checked,
+    (lang) => options.refetch || !isChecked(rows.get(lang)!),
   );
   console.error(
     `${todo.length} languages to check for ${from}..${to},` +
@@ -226,7 +250,6 @@ async function checkActive(options: Options) {
     for (let lang of todo) console.log(fill(metric, lang, from, to));
     return;
   }
-  if (!todo.length) return;
   // GitHub ignores a language it doesn't know, matching every issue instead.
   // So compare with the count for all languages to catch such names.
   let all = await fetchCount(
@@ -234,6 +257,20 @@ async function checkActive(options: Options) {
   );
   if (all == null) fail("couldn't count issues for all languages");
   console.error(`all languages: ${all}`);
+  let collect = (count: number) =>
+    count >= options.minYearIssues && count <= all / 2 ? "yes" : "no";
+  let changed = 0;
+  for (let lang of options.langs) {
+    let row = rows.get(lang)!;
+    if (todo.includes(lang) || !isChecked(row)) continue;
+    let value = collect(Number(row[yearColumn]));
+    if (row[collectColumn] != value) changed += 1;
+    row[collectColumn] = value;
+  }
+  if (changed) {
+    writeCsv(options.langsFile, csv);
+    console.error(`${changed} checked languages changed collect`);
+  }
   let done = 0;
   for (let lang of todo) {
     let count = await fetchCount(fill(metric, lang, from, to));
@@ -244,8 +281,9 @@ async function checkActive(options: Options) {
     }
     let unknown = count > all / 2;
     let row = rows.get(lang)!;
-    row[collectColumn] = count > 0 && !unknown ? "yes" : "no";
+    row[collectColumn] = collect(count);
     row[checkedColumn] = checked;
+    row[yearColumn] = String(count);
     writeCsv(options.langsFile, csv);
     console.error(
       `${done}/${todo.length} ${lang}: ${count}` +
@@ -347,7 +385,10 @@ function parseArgs(args: string[]): Options {
     checkActive: false,
     years: range(FIRST_YEAR, now),
     quarters: [1, 2, 3, 4],
-    metrics: METRICS,
+    metrics: DEFAULT_METRICS.map((name) =>
+      METRICS.find((metric) => metric.name == name)!,
+    ),
+    minYearIssues: 5,
     out: "scripts/data/counts.json",
     refetch: false,
     dryRun: false,
@@ -371,15 +412,21 @@ function parseArgs(args: string[]): Options {
       if (options.quarters.some((q) => q < 1 || q > 4)) fail("bad quarter");
     } else if (arg == "--metrics") {
       let names = value().split(",");
-      options.metrics = METRICS.filter((metric) => names.includes(metric.name));
       let unknown = names.filter(
         (name) => !METRICS.some((m) => m.name == name),
       );
       if (unknown.length) fail(`unknown metric: ${unknown.join(", ")}`);
+      options.metrics = names.map((name) =>
+        METRICS.find((metric) => metric.name == name)!,
+      );
     } else if (arg == "--out") {
       options.out = value();
     } else if (arg == "--check-active") {
       options.checkActive = true;
+    } else if (arg == "--min-year-issues") {
+      options.minYearIssues = Number(value());
+      if (!Number.isInteger(options.minYearIssues))
+        fail("bad --min-year-issues");
     } else if (arg == "--refetch") {
       options.refetch = true;
     } else if (arg == "--dry-run") {

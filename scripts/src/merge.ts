@@ -8,23 +8,37 @@ let files = {
   soQuestions: "so-tags.json",
 };
 
+// Old names in the old data mapped to keys in keys.csv, which are GitHub's
+// current Linguist names. Sass and SCSS are separate keys but one line here.
 let canonicalNames = {
   "AL Code": "AL",
+  ASP: "Classic ASP",
   BlitzBasic: "BlitzMax",
-  "Classic ASP": "ASP",
+  Bro: "Zeek",
+  Coq: "Rocq Prover",
   "Csound Document": "Csound",
   "Csound Score": "Csound",
+  Cucumber: "Gherkin",
+  Delphi: "Pascal",
+  DOT: "Graphviz (DOT)",
   FORTRAN: "Fortran",
-  "Graphviz (DOT)": "DOT",
+  FreeBasic: "FreeBASIC",
+  Groff: "Roff",
+  Mathematica: "Wolfram Language",
   Matlab: "MATLAB",
   Nimrod: "Nim",
   PAWN: "Pawn",
   Perl6: "Raku",
   "Perl 6": "Raku",
+  "Ragel in Ruby Host": "Ragel",
   REALbasic: "Xojo",
+  SaltStack: "Salt",
   Sass: "Sass/SCSS",
   SCSS: "Sass/SCSS",
+  "Vim Script": "Vim script",
   VimL: "Vim script",
+  "Visual Basic": "Visual Basic .NET",
+  wdl: "WDL",
 } as { [name: string]: string };
 
 // TODO New script to calculate colors and find a seed to maximize the minimum
@@ -67,9 +81,24 @@ function main() {
     items: tablify(items),
     sums: tablify(sums),
     // TODO Remove redundancies and auto-apply later?
-    translations: readCsv("./scripts/data/keys.csv"),
+    translations: addCanonicalKeys(readCsv("./scripts/data/keys.csv")),
   };
   console.log(JSON.stringify(tabled));
+}
+
+// Gives a shown name that isn't a key, like Sass/SCSS, the row of the first
+// key mapped to it, for its links.
+function addCanonicalKeys(table: { keys: string[]; rows: string[][] }) {
+  let rows = new Map(table.rows.map((row) => [row[0], row]));
+  for (let [name, shown] of Object.entries(canonicalNames)) {
+    let row = rows.get(name);
+    if (row && !rows.has(shown)) {
+      let copy = [shown, ...row.slice(1)];
+      rows.set(shown, copy);
+      table.rows.push(copy);
+    }
+  }
+  return table;
 }
 
 interface Count {
