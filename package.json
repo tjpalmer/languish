@@ -9,7 +9,8 @@
     "build": "npm run merge && vite build",
     "preview": "vite preview",
     "format": "prettier --write src/ scripts/src/",
-    "merge": "node scripts/src/merge.ts > src/data.json"
+    "merge": "node scripts/src/merge.ts > src/data.json",
+    "counts": "node scripts/src/counts.ts"
   },
   "repository": {
     "type": "git",
