@@ -376,3 +376,18 @@ html {
   text-align: center;
   width: 2em;
 }
+
+.yMetricsList .range {
+  color: #999;
+  display: block;
+  font-size: 0.55em;
+}
+
+.yMetricsList .range.old {
+  color: #c97;
+}
+
+.yMetricsList .moreMetrics {
+  font-size: 0.6em;
+  padding: 0.2em;
+}

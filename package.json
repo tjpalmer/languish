@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "format": "prettier --write src/ scripts/src/",
     "merge": "node scripts/src/merge.ts > src/data.json",
-    "counts": "node scripts/src/counts.ts"
+    "counts": "node scripts/src/counts.ts",
+    "colors": "npm run merge && node scripts/src/colors.ts"
   },
   "repository": {
     "type": "git",

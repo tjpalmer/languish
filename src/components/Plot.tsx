@@ -12,13 +12,21 @@ import {
 } from "chart.js";
 import { createEffect } from "solid-js";
 import { trimTrailingFloat } from "../helpers";
-import { colors, dates, entries, Metrics } from "../parsedData";
+import {
+  activeMetrics,
+  colors,
+  dates,
+  metrics,
+  parseWeights,
+  Series,
+} from "../parsedData";
 import {
   highlighted,
   metric,
   Scale,
   scale,
   selectedLangs,
+  series,
   weights,
 } from "../state";
 
@@ -115,7 +123,69 @@ class ZeroLogScale extends LogarithmicScale {
   }
 }
 
+// Notes where the mean's mix of metrics changes, as a faint dashed line
+// before the date, with what starts (+) and stops (-) there.
+interface Mark {
+  index: number;
+  lines: string[];
+}
+
+let marks: Mark[] = [];
+
+function findMarks(metric: string, weightTexts: { [key: string]: string }) {
+  if (metric !== "mean") return [];
+  const active = activeMetrics(parseWeights(weightTexts));
+  const result: Mark[] = [];
+  for (let index = 1; index < dates.length; index += 1) {
+    const before = active[index - 1];
+    const after = active[index];
+    // Lines just start or stop when nothing else is weighted.
+    if (!before.length || !after.length) continue;
+    const lines = [
+      ...after
+        .filter((key) => !before.includes(key))
+        .map((key) => `+ ${metrics[key].short}`),
+      ...before
+        .filter((key) => !after.includes(key))
+        .map((key) => `− ${metrics[key].short}`),
+    ];
+    if (lines.length) result.push({ index, lines });
+  }
+  return result;
+}
+
+const markPlugin = {
+  id: "mixMarks",
+  beforeDatasetsDraw(chart: Chart) {
+    if (!marks.length) return;
+    const { ctx, chartArea } = chart;
+    const x = chart.scales.x;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.font = "12px sans-serif";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    for (const mark of marks) {
+      const left = x.getPixelForValue(mark.index - 1);
+      const pos = (left + x.getPixelForValue(mark.index)) / 2;
+      ctx.beginPath();
+      ctx.moveTo(pos, chartArea.top);
+      ctx.lineTo(pos, chartArea.bottom);
+      ctx.stroke();
+      // Text goes left of the line near the right edge.
+      const right = pos < chartArea.left + chartArea.width * 0.75;
+      ctx.textAlign = right ? "left" : "right";
+      mark.lines.forEach((line, i) => {
+        ctx.fillText(line, pos + (right ? 4 : -4), chartArea.top + 14 + 14 * i);
+      });
+    }
+    ctx.restore();
+  },
+};
+
 Chart.register(
+  markPlugin,
   CategoryScale,
   LinearScale,
   LineController,
@@ -127,13 +197,14 @@ Chart.register(
 
 type Dataset = ChartDataset<"line", number[]>;
 
-function makeDataset(name: string, metric: keyof Metrics): Dataset {
+function makeDataset(name: string, series: Series): Dataset {
   const borderColor = colors[name];
 
   return {
     borderColor,
     cubicInterpolationMode: "monotone",
-    data: entries[name].map((entry) => entry[metric]),
+    // Missing values are null, which leave gaps.
+    data: (series[name] ?? []) as number[],
     fill: false,
     hoverBorderColor: borderColor,
     hoverBorderWidth: 6,
@@ -235,16 +306,19 @@ const Plot = () => {
 
   // react to changes in the selections or metric
   createEffect(
-    () => ({ metric: metric(), weights: weights(), selected: selectedLangs() }),
+    () => ({
+      metric: metric(),
+      weights: weights(),
+      series: series(),
+      selected: selectedLangs(),
+    }),
     (next, prev) => {
       const chart = getChart();
       // reset the data when metrics change
-      if (
-        prev &&
-        (next.metric !== prev.metric || next.weights !== prev.weights)
-      ) {
+      if (prev && next.series !== prev.series) {
         chart.data.datasets = [];
       }
+      marks = findMarks(next.metric, next.weights);
       // set of currently rendered sets
       const available = new Set<string>();
       // filter out old data
@@ -255,7 +329,7 @@ const Plot = () => {
       // add missing data
       for (const name of next.selected) {
         if (!available.has(name)) {
-          chart.data.datasets.push(makeDataset(name, next.metric));
+          chart.data.datasets.push(makeDataset(name, next.series));
         }
       }
       chart.update();

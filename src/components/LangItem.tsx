@@ -58,7 +58,11 @@ const LangItem = (props: { lang: Lang; selected: boolean }) => {
     >
       <td
         class={["marker", { active: props.selected }]}
-        style={props.selected ? { "background-color": props.lang.color } : {}}
+        style={
+          props.selected
+            ? { "background-color": props.lang.color, color: props.lang.ink }
+            : {}
+        }
       >
         {props.lang.rank}
       </td>

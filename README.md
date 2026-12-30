@@ -10,10 +10,10 @@
 
 ## Features
 
-- Currently provides data from GitHub and Stack Overflow
+- Currently provides data from GitHub issue and pull request search, from 2011 on
 - Measures current activity/velocity rather than total past mass
-- Defaults to a simple "Mean Score" of other percentages
-  - I couldn't tell which individual metric was best
+- Defaults to a simple "Mean Score" of other percentages, weighted by hand
+  - By default, just GitHub issues with at least one comment
   - I don't want a fancy equation that allows me just to get the results I want
 - Can change y axis metric without changing language selections
 - Provides metrics for many languages
@@ -25,6 +25,12 @@
 
 ## Data notes
 
+- Each value is a language's share of a quarter, so overall growth cancels out
+- Sources:
+  - **GitHub search** (current): issues and pull requests created each quarter, per language, with bots and bulk imports left out. Fetched by `scripts/src/counts.ts` into `scripts/data/counts.json`. Commented issues and commented PRs are shown; raw and 3+ comment counts appear under "More metrics" once fetched.
+  - **GH Archive** issues, PRs and stars, and **Stack Overflow** questions (old, to 2025Q2): still selectable, but no longer updated
+- `scripts/src/merge.ts` merges these into the site's data. Values not fetched yet stay missing, not zero, and a quarter of a new metric shows only once nearly all collected languages have it.
+- The mean averages, for each quarter, only the weighted metrics with data there, so a metric starting or stopping doesn't drag the rest down. Dashed lines on the chart mark where the mix changes.
 - [Data experiments](experiments/README.md): why the new data comes from GitHub issue search, and what was tried and left out
 
 
