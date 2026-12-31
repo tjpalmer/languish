@@ -32,11 +32,25 @@
 
 import fs from "node:fs";
 
-// Bot accounts left out of every count. Renovate also opens Dependency
-// Dashboard issues, so issues exclude them too. GoogleCodeExporter filed
-// millions of issues for projects moved from Google Code in 2015-2016.
-const NO_BOTS =
-  "-author:app/dependabot -author:app/renovate -author:GoogleCodeExporter";
+// Bots and bulk imports left out of every count (experiments/README.md,
+// sections 4 and 10):
+// - Dependabot and Renovate. Renovate also opens Dependency Dashboard
+//   issues, so issues exclude them too.
+// - GoogleCodeExporter filed millions of issues for projects moved from
+//   Google Code in 2015-2016.
+// - GitHub Learning Lab's bot opened about a million course issues in
+//   students' copies of its template repos in 2018-2022, most in 2020-2021.
+//   The main template counted as Ruby until 2021Q1, then as HTML.
+// - numpy's Trac tickets, imported in 2012 by numpy-gitbot, after a trial
+//   run in thouis/numpy-trac-migration, a test copy.
+const NO_BOTS = [
+  "-author:app/dependabot",
+  "-author:app/renovate",
+  "-author:GoogleCodeExporter",
+  "-author:app/github-learning-lab",
+  "-author:numpy-gitbot",
+  "-repo:thouis/numpy-trac-migration",
+].join(" ");
 
 // One entry per count. {lang}, {from} and {to} are filled in per value.
 const METRICS = [

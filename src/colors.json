@@ -1,15 +1,15 @@
 {
-  "seed": 76804,
+  "seed": 101408,
   "top": {
-    "Python": "#fa4a98",
-    "TypeScript": "#e8dc59",
-    "JavaScript": "#ba6640",
-    "Java": "#f1bafe",
-    "C++": "#fe987c",
-    "Go": "#18957a",
-    "C#": "#6a9ede",
-    "Rust": "#10bb2b",
-    "Markdown": "#47d9bb",
-    "HTML": "#8560fb"
+    "TypeScript": "#8560fb",
+    "Python": "#18957a",
+    "Rust": "#fe987c",
+    "JavaScript": "#10bb2b",
+    "Go": "#6a9ede",
+    "C#": "#e8dc59",
+    "Shell": "#f1bafe",
+    "C++": "#ba6640",
+    "Java": "#47d9bb",
+    "HTML": "#fa4a98"
   }
 }

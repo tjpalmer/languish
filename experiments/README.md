@@ -143,3 +143,20 @@ Details are in `sources/report.md`. In short:
 
 - **Result:** from 2025Q1 to 2026Q1 the five's totals jumped: PRs 6.1M to 13.8M (×2.25), issues 1.93M to 3.61M (×1.87). The research saw the same for all languages: issues 3.9M (2024Q1) to 15.1M (2026Q3). Filters don't remove it. For PRs the jump grows with the filter (×2.6 at >0, ×2.8 at >2), probably from bot review comments. For issues it shrinks (×1.74 at >0, ×1.33 at >2). Agent work from ordinary accounts can't be filtered out.
 - **Decision:** accepted as real activity. Languish plots each language's share of a quarter, which cancels most of the growth. Shares still move somewhat toward languages agents favour: TypeScript's raw PR share went from 33% to 39%.
+
+## 10. Learning Lab, numpy's Trac import, and a spike audit
+
+- **Question:** why is Ruby high through 2020, HTML triple in 2021Q2, and Python high in 2012Q3-Q4? And are there other spikes like them?
+- **Method:** as in section 4, with `github-trial/spike.mjs` and plain counts. For the audit, the top 42 languages by commented issues were scanned for quarters over 1.4 times both neighbours' share, and for steps that reverse, then sampled (about 60 requests).
+- **Result:**
+  - GitHub Learning Lab's bot opened course issues in students' copies of its template: 105,146 of Ruby's 130,290 commented issues in 2020Q2, and 115,630 of HTML's 164,329 in 2021Q2, when the template's language changed. It opened 1.44M issues and PRs in 2018-2022: 462k in Ruby repos, 425k HTML, 109k JavaScript, 43k Python, 23k each Dockerfile and CSS, 9k CodeQL, and small amounts in 70 other languages.
+  - numpy's Trac tickets were imported in 2012, first into a test copy (`thouis/numpy-trac-migration`, 5,423), then by `numpy-gitbot` (3,208).
+  - Java's 2015Q2 bump is Google Code projects moving their own issues, spread over many accounts, so it stays.
+  - The audit found four more single-account automations or imports, not yet left out:
+    - Upptime status pages open an issue whenever a monitored site goes down ("🛑 X is down", label `status`), from the owner's account: 163k commented issues in 2025Q1 in all languages, 2.42M in 2020-2026Q3. They are 52,287 of JSON's 53,950 in 2025Q1, so JSON's whole curve is mostly status alerts. `-label:status` would drop them (165,756 in 2025Q1, so about 2% other issues).
+    - `app/doug-piranha-bot`, a private Renovate instance: 20,544 Renovate Dashboard issues in 2023, 9,390 of Dockerfile's 12,999 in 2023Q3 (the Dockerfile step of 2023Q2-Q4). Other Renovate Dashboard issues in 2023 are only 231.
+    - `DartBot`, Dart's Google Code import: 11,237 in all, 2,653 of Dart's 4,411 in 2015Q2.
+    - `mapserver-bot`, MapServer's Trac import: 4,191, all in C in the first days of April 2012 (C at 6.2% in 2012Q2 against 3.4% and 3.8%; about 3.6% without it).
+  - Real, so left: MDX 2012Q1 and 2013Q3 are `twbs/bootstrap` (now counted as MDX) at Bootstrap 2 and 3; LLVM 2024Q3 is `llvm/llvm-project`; Jupyter Notebook 2023Q2 is the LLM boom and GirlScript Summer of Code; TeX 2013Q2, Vue 2015Q3 and OCaml 2013 (Real World OCaml's beta) are single real projects in small languages. Old imports with original dates, such as `p5pRT` (Perl's RT, about 200 a quarter), `gopherbot` and `sf-issues` (389 in all), are smooth or tiny.
+  - Unexplained: Scala has 3,016 in 2023-05-21..25 (about 100 a day otherwise) and PowerShell 4,258 in 2020-01-21..28 (about 50 a day). Samples show many ordinary repos and authors, so there's no account to leave out.
+- **Decision:** queries also have `-author:app/github-learning-lab -author:numpy-gitbot -repo:thouis/numpy-trac-migration`, and the affected values were refetched: Python 2012, and commented issues in 2018-2022 for the 50 languages where the bot's count was at least 5% of the language's smallest quarter. The audit's four candidates are open.
