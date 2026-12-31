@@ -43,6 +43,15 @@ import fs from "node:fs";
 //   The main template counted as Ruby until 2021Q1, then as HTML.
 // - numpy's Trac tickets, imported in 2012 by numpy-gitbot, after a trial
 //   run in thouis/numpy-trac-migration, a test copy.
+// - Also imports: DartBot (Dart's Google Code issues, 2015) and
+//   mapserver-bot (MapServer's Trac, C, 2012); and doug-piranha-bot, a
+//   private Renovate whose Dependency Dashboards were most of Dockerfile in
+//   2023.
+// - The github-actions app: issues opened by workflows (GitHub Skills
+//   exercises, deploy approvals, reports), 2-6% of all from 2023 on.
+// - Upptime status pages open "X is down" issues labelled status, from the
+//   owner's own account, so they go by label: nearly all of JSON's and
+//   Markdown's issues in 2020-2026.
 const NO_BOTS = [
   "-author:app/dependabot",
   "-author:app/renovate",
@@ -50,6 +59,11 @@ const NO_BOTS = [
   "-author:app/github-learning-lab",
   "-author:numpy-gitbot",
   "-repo:thouis/numpy-trac-migration",
+  "-author:DartBot",
+  "-author:mapserver-bot",
+  "-author:app/doug-piranha-bot",
+  "-author:app/github-actions",
+  "-label:status",
 ].join(" ");
 
 // One entry per count. {lang}, {from} and {to} are filled in per value.
