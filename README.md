@@ -31,6 +31,7 @@
   - **GH Archive** issues, PRs and stars, and **Stack Overflow** questions (old, to 2025Q2): still selectable, but no longer updated
 - `scripts/src/merge.ts` merges these into the site's data. Values not fetched yet stay missing, not zero, and a quarter of a new metric shows only once nearly all collected languages have it.
 - The mean averages, for each quarter, only the weighted metrics with data there, so a metric starting or stopping doesn't drag the rest down. Dashed lines on the chart mark where the mix changes.
+- Counts rise sharply in 2026, with AI agents. Visible AI is only about 2% of commented issues, and taking it out barely moves shares ([section 11](experiments/README.md#11-visible-ai-in-2025-2026)).
 - [Data experiments](experiments/README.md): why the new data comes from GitHub issue search, and what was tried and left out
 
 
