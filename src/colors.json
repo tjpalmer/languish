@@ -1,0 +1,15 @@
+{
+  "seed": 101408,
+  "top": {
+    "TypeScript": "#8560fb",
+    "Python": "#18957a",
+    "Rust": "#fe987c",
+    "JavaScript": "#10bb2b",
+    "Go": "#6a9ede",
+    "C#": "#e8dc59",
+    "Shell": "#f1bafe",
+    "C++": "#ba6640",
+    "Java": "#47d9bb",
+    "HTML": "#fa4a98"
+  }
+}

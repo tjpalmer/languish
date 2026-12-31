@@ -1,29 +1,18 @@
-import Header from "components/Header";
-import LangList from "components/LangList";
-import Metric from "components/Metric";
-import Plot from "components/Plot";
-import { useGlobal } from "context";
-import { clx } from "helpers";
-import React from "react";
+import Header from "./Header";
+import LangList from "./LangList";
+import Metric from "./Metric";
+import Plot from "./Plot";
+import { metricsAreExpanded } from "../state";
 
-const App = () => {
-  const global = useGlobal();
-
-  return (
-    <div className="content">
-      <Header />
-      <div
-        className={clx(
-          "display",
-          global.metricsAreExpanded && "yOptionsExpanded"
-        )}
-      >
-        <Metric />
-        <Plot />
-        <LangList />
-      </div>
+const App = () => (
+  <div class="content">
+    <Header />
+    <div class={["display", { yOptionsExpanded: metricsAreExpanded() }]}>
+      <Metric />
+      <Plot />
+      <LangList />
     </div>
-  );
-};
+  </div>
+);
 
 export default App;

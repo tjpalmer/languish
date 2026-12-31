@@ -1,84 +1,236 @@
+// Merges the data files into the site's data, printed as JSON (npm run merge
+// writes it to src/data.json). Two kinds of data go in:
+//
+// - counts.json, from counts.ts: GitHub issue and PR search counts per
+//   language and quarter. A missing value (null, or no row) wasn't fetched
+//   yet, so it stays missing rather than zero.
+// - The old GH Archive and Stack Overflow files, no longer updated. Those
+//   list only nonzero counts, so a missing value there is zero.
+//
+// The output, with each metric's values aligned to its own range:
+//
+//   dates: every quarter shown, 2011Q1 to the last finished one with data
+//   metrics: { key: { start, end, zero? } }, new metrics first; zero means
+//     missing values count as zero
+//   values: { metric: { language: (count | null)[] } }
+//   translations: keys.csv's name and link columns, as a table
+
 import { readFileSync } from "fs";
 import { join } from "path";
 
-let files = {
+const DIR = "./scripts/data";
+const START = "2011Q1";
+
+// Old files, by site metric key. The keys stay as they were, so old
+// permalinks still name these.
+const OLD_FILES = {
   issues: "gh-issue-event.json",
   pulls: "gh-pull-request.json",
   stars: "gh-star-event.json",
   soQuestions: "so-tags.json",
-};
+} as { [key: string]: string };
 
+// counts.json columns by site metric key. The raw counts get new keys,
+// since the old data already has "issues".
+const NEW_COLUMNS = {
+  issuesCommented: "issuesCommented",
+  prsCommented: "prsCommented",
+  issuesDiscussed: "issuesDiscussed",
+  prsDiscussed: "prsDiscussed",
+  issuesAll: "issues",
+  prsAll: "prs",
+} as { [key: string]: string };
+
+// A quarter of a new metric counts only when at least this share of the
+// collected languages in keys.csv have a value, so a quarter the fetch is
+// still on, or a trial fetch of a few languages, doesn't show as shares.
+const MIN_COVERAGE = 0.98;
+
+// Old names in the old data mapped to keys in keys.csv, which are GitHub's
+// current Linguist names. Sass and SCSS are separate keys but one line here.
 let canonicalNames = {
   "AL Code": "AL",
+  ASP: "Classic ASP",
   BlitzBasic: "BlitzMax",
-  "Classic ASP": "ASP",
+  Bro: "Zeek",
+  Coq: "Rocq Prover",
   "Csound Document": "Csound",
   "Csound Score": "Csound",
+  Cucumber: "Gherkin",
+  Delphi: "Pascal",
+  DOT: "Graphviz (DOT)",
   FORTRAN: "Fortran",
-  "Graphviz (DOT)": "DOT",
+  FreeBasic: "FreeBASIC",
+  Groff: "Roff",
+  Mathematica: "Wolfram Language",
   Matlab: "MATLAB",
   Nimrod: "Nim",
   PAWN: "Pawn",
   Perl6: "Raku",
   "Perl 6": "Raku",
+  "Ragel in Ruby Host": "Ragel",
   REALbasic: "Xojo",
+  SaltStack: "Salt",
   Sass: "Sass/SCSS",
   SCSS: "Sass/SCSS",
+  "Vim Script": "Vim script",
   VimL: "Vim script",
+  "Visual Basic": "Visual Basic .NET",
+  wdl: "WDL",
 } as { [name: string]: string };
 
-// TODO New script to calculate colors and find a seed to maximize the minimum
-// TODO distance between any top 10 (or 20?) languages.
-// TODO This script should be rerun at any data quarterly update.
+type Value = number | null;
+// Values by language, then by date.
+type Series = Map<string, Map<string, Value>>;
+
+interface MetricRange {
+  start: string;
+  end: string;
+  zero?: 1;
+}
 
 function main() {
-  let dir = "./scripts/data";
-  let mergeKeys = ["name", "date"] as (keyof Count)[];
-  let items = [] as Count[];
-  for (let key of Object.keys(files) as (keyof typeof files)[]) {
-    let kidFull = join(dir, files[key]);
-    let rawItems = JSON.parse(
-      readFileSync(kidFull).toString()
-    ) as CountString[];
-    let convertedItems = rawItems.map(
-      (item) =>
-        ({
-          name: canonicalNames[item.name] || item.name,
-          date: `${item.year}Q${item.quarter}`,
-          [key]: Number(item.count),
-        } as unknown as Count)
-    );
-    if (items.length) {
-      if (convertedItems.length) {
-        items = merge({ a: items, b: convertedItems, on: mergeKeys });
-      }
-    } else {
-      items = convertedItems;
+  let keys = readCsv(join(DIR, "keys.csv"));
+  let collected = keys.rows.filter(
+    (row) => row[keys.keys.indexOf("collect")] !== "no",
+  ).length;
+  let last = lastFinishedQuarter();
+  let metrics = {} as { [key: string]: MetricRange };
+  let values = {} as { [key: string]: { [name: string]: Value[] } };
+  let add = (key: string, series: Series, dates: string[], zero: boolean) => {
+    dates = dates.filter((date) => date >= START && date <= last).sort();
+    if (!dates.length) return;
+    let range = { start: dates[0], end: dates[dates.length - 1] };
+    let all = quarters(range.start, range.end);
+    let kept = new Set(dates);
+    let out = {} as { [name: string]: Value[] };
+    for (let [name, byDate] of series) {
+      let list = all.map((date) =>
+        kept.has(date) ? (byDate.get(date) ?? (zero ? 0 : null)) : null,
+      );
+      // Leave out languages with nothing here, to keep the data small.
+      if (list.some((value) => value)) out[name] = list;
     }
+    metrics[key] = zero ? { ...range, zero: 1 } : range;
+    values[key] = out;
+  };
+  // New counts, with each quarter kept only when it's nearly complete.
+  let counts = JSON.parse(readFileSync(join(DIR, "counts.json")).toString());
+  for (let [key, column] of Object.entries(NEW_COLUMNS)) {
+    let index = counts.keys.indexOf(column);
+    if (index < 0) continue;
+    let series = newSeries();
+    let have = new Map<string, number>();
+    for (let row of counts.rows) {
+      let value = row[index] as Value;
+      if (value == null) continue;
+      have.set(row[1], (have.get(row[1]) ?? 0) + 1);
+      addValue(series, row[0], row[1], value);
+    }
+    let dates = [...have]
+      .filter(([, count]) => count >= MIN_COVERAGE * collected)
+      .map(([date]) => date);
+    // Shown names that merge keys, like Sass/SCSS, need every part.
+    dropPartial(series, counts.rows, index);
+    add(key, series, dates, false);
   }
-  // Convert to CSV-ish format and write.
-  // TODO Totals by quarter. Fraction for langs.
-  let sums = sumGrouped({
-    by: "date",
-    items,
-    outs: Object.keys(files) as (keyof typeof files)[],
-  });
+  // Old data, where missing means zero.
+  for (let [key, file] of Object.entries(OLD_FILES)) {
+    let items = JSON.parse(
+      readFileSync(join(DIR, file)).toString(),
+    ) as CountString[];
+    let series = newSeries();
+    let dates = new Set<string>();
+    for (let item of items) {
+      let date = `${item.year}Q${item.quarter}`;
+      dates.add(date);
+      addValue(series, item.name, date, Number(item.count));
+    }
+    add(key, series, [...dates], true);
+  }
+  let end = Object.values(metrics)
+    .map((range) => range.end)
+    .sort()
+    .pop()!;
   let tabled = {
-    items: tablify(items),
-    sums: tablify(sums),
-    // TODO Remove redundancies and auto-apply later?
-    translations: readCsv("./scripts/data/keys.csv"),
+    dates: quarters(START, end),
+    metrics,
+    values,
+    translations: addCanonicalKeys(linkColumns(keys)),
   };
   console.log(JSON.stringify(tabled));
 }
 
-interface Count {
-  name: string;
-  date: string;
-  issues: number;
-  pulls: number;
-  stars: number;
-  soQuestions: number;
+function newSeries(): Series {
+  return new Map();
+}
+
+// Adds a value under its shown name, summing old names that share one.
+function addValue(series: Series, name: string, date: string, value: number) {
+  name = canonicalNames[name] || name;
+  let byDate = series.get(name);
+  if (!byDate) series.set(name, (byDate = new Map()));
+  byDate.set(date, (byDate.get(date) ?? 0) + value);
+}
+
+// Clears a merged value when any of its parts is still missing, so a sum
+// isn't shown short.
+function dropPartial(series: Series, rows: Value[][], index: number) {
+  for (let row of rows) {
+    let name = row[0] as unknown as string;
+    let shown = canonicalNames[name];
+    if (shown && row[index] == null) {
+      series.get(shown)?.set(row[1] as unknown as string, null);
+    }
+  }
+}
+
+// The quarter before the current one, like 2026Q3.
+function lastFinishedQuarter() {
+  let now = new Date();
+  let quarter = Math.floor(now.getUTCMonth() / 3);
+  let year = now.getUTCFullYear();
+  return quarter ? `${year}Q${quarter}` : `${year - 1}Q4`;
+}
+
+function quarters(start: string, end: string) {
+  let result = [];
+  let [year, quarter] = start.split("Q").map(Number);
+  for (let date = start; date <= end;) {
+    result.push(date);
+    quarter += 1;
+    if (quarter > 4) {
+      quarter = 1;
+      year += 1;
+    }
+    date = `${year}Q${quarter}`;
+  }
+  return result;
+}
+
+// Gives a shown name that isn't a key, like Sass/SCSS, the row of the first
+// key mapped to it, for its links.
+function addCanonicalKeys(table: { keys: string[]; rows: string[][] }) {
+  let rows = new Map(table.rows.map((row) => [row[0], row]));
+  for (let [name, shown] of Object.entries(canonicalNames)) {
+    let row = rows.get(name);
+    if (row && !rows.has(shown)) {
+      let copy = [shown, ...row.slice(1)];
+      rows.set(shown, copy);
+      table.rows.push(copy);
+    }
+  }
+  return table;
+}
+
+// Only the columns the site uses.
+function linkColumns(table: { keys: string[]; rows: string[][] }) {
+  let names = ["key", "wikipedia", "reddit", "stackoverflow"];
+  let indices = names.map((name) => table.keys.indexOf(name));
+  return {
+    keys: names,
+    rows: table.rows.map((row) => indices.map((index) => row[index] ?? "")),
+  };
 }
 
 interface CountString {
@@ -88,184 +240,27 @@ interface CountString {
   count: string;
 }
 
-export interface MergeOptions<A, B> {
-  a: A[];
-  b: B[];
-  on: (keyof Partial<A | B>)[];
-}
-
-export function merge<A extends {}, B extends {}>(
-  options: MergeOptions<A, B>
-): (A & B)[] {
-  // Extract data and prep compares.
-  let { a, b, on } = options;
-  if (!a.length || !b.length) return [];
-  let compares = on.map((key) => {
-    let value = a[0][key];
-    if (typeof value == "string") {
-      return (x: A | B, y: A | B) =>
-        (x[key] as unknown as string).localeCompare(
-          y[key] as unknown as string
-        );
-    } else {
-      return (x: A | B, y: A | B) =>
-        (x[key] as unknown as number) - (y[key] as unknown as number);
-    }
-  });
-  let compareKeys = (x: A | B, y: A | B) => {
-    if (!(x && y)) {
-      if (x) {
-        return -1;
-      } else if (y) {
-        return 1;
-      }
-      return 0;
-    }
-    for (let compare of compares) {
-      let result = compare(x, y);
-      if (result) {
-        return result;
-      }
-    }
-    return 0;
-  };
-  // Cat arrays and prep merge.
-  let combo = (a as (A | B)[]).concat(b).sort(compareKeys);
-  let keysA = new Set(Object.keys(a[0]));
-  let keysB = new Set(Object.keys(b[0]));
-  let extrasA = [...keysA].filter((key) => !keysB.has(key));
-  let extrasB = [...keysB].filter((key) => !keysA.has(key));
-  let extras = extrasA.concat(extrasB).sort() as (keyof (A | B))[];
-  let allKeys = on.concat(extras) as (keyof (A & B))[];
-  //~ console.error(combo.slice(0, 10));
-  //~ console.error(extras);
-  let build = (item: A | B) => {
-    let result = {} as A & B;
-    for (let key of allKeys) {
-      result[key] = item[key as keyof (A | B)] || (0 as any);
-    }
-    return result;
-  };
-  // Merge arrays.
-  let results = [] as (A & B)[];
-  let prev = build(combo[0]);
-  let equals = 0,
-    count = 0;
-  for (let item of combo.slice(1)) {
-    count += 1;
-    let comparison = compareKeys(prev, item);
-    if (comparison) {
-      // It's new, so just push it on.
-      results.push(prev);
-      prev = build(item);
-    } else {
-      // It was already there, so expand on it.
-      for (let key of extras) {
-        let value = (item as A & B)[key];
-        if (value != null) {
-          let prev_value = prev[key];
-          if (typeof prev_value == "number") {
-            // Increment existing numbers, because we end up with duplicates,
-            // because of different language names in the same quarter.
-            (prev[key] as unknown as number) =
-              prev_value + (value as unknown as number);
-          } else {
-            prev[key] = value;
-          }
-        }
-      }
-      equals += 1;
-    }
-  }
-  // Include the last one and done.
-  results.push(prev);
-  console.error(`${equals}/${count}`);
-  return results;
-}
-
+// Reads a CSV with optional double quotes, where "" in quotes is a quote.
 function readCsv(name: string) {
   let content = readFileSync(name).toString();
-  let lines = content.split("\n");
-  // TODO Improve csv parsing, or maybe convert this whole script to python.
-  // TODO Or maybe change keys.csv to json.
-  let rows = lines
+  let rows = content
+    .split(/\r?\n/)
     .filter((line) => line.trim())
-    .map((line) =>
-      line.split(",").map((value) => value.replace(/(^")|("$)/g, ""))
-    );
+    .map((line) => {
+      let values = [] as string[];
+      let pattern = /\s*(?:"((?:[^"]|"")*)"|([^,]*))\s*(,|$)/y;
+      while (pattern.lastIndex < line.length) {
+        let match = pattern.exec(line);
+        if (!match) break;
+        values.push(match[1]?.replace(/""/g, '"') ?? match[2]);
+        if (!match[3]) break;
+      }
+      return values;
+    });
   return {
     keys: rows[0],
     rows: rows.slice(1),
   };
-}
-
-interface GroupOptions<
-  Item extends {},
-  By extends keyof Item,
-  Out extends keyof Item
-> {
-  items: Item[];
-  by: By;
-  outs: Out[];
-}
-
-// TODO Typing here is a disaster. See if there are ways to fix it all.
-function sumGrouped<
-  Item extends {},
-  By extends keyof Item,
-  Out extends keyof Item
->(options: GroupOptions<Item, By, Out>): { [Key in By | Out]: Item[Key] }[] {
-  let { items, by, outs } = options;
-  type Sums = { [Key in By | Out]: Item[Key] };
-  // Sum things up.
-  let keyedSums = {} as { [ByKey: string]: Sums };
-  for (let item of items) {
-    // TODO How to assert at type level that item[by] is string and
-    // TODO item[out] is number?
-    let key = item[by] as unknown as string;
-    let keyedSum = keyedSums[key];
-    if (!keyedSum) {
-      keyedSum = { [by]: key } as unknown as Sums;
-      for (let out of outs) {
-        keyedSum[out as keyof Sums] = 0 as any;
-      }
-      // console.error(key, keyedSum);
-      keyedSums[key] = keyedSum;
-    }
-    for (let out of outs) {
-      (keyedSum[out as keyof Sums] as unknown as number) +=
-        // Treat missing values as 0.
-        item[out] as unknown as number;
-    }
-  }
-  // Sort array of sums.
-  let sums = Object.keys(keyedSums)
-    .map((key) => keyedSums[key])
-    .sort((a, b) => {
-      return ((a as any)[by] as string).localeCompare((b as any)[by]);
-    });
-  // // Normalize.
-  // let normed = items.map(item => {
-  //   item = Object.assign({}, item);
-  //   let itemSums = keyedSums[item[by] as unknown as string];
-  //   for (let out of outs) {
-  //     (item[out] as unknown as number) /= itemSums[out] as unknown as number;
-  //   }
-  //   return item;
-  // });
-  // Done.
-  return sums;
-}
-
-interface Table<Item> {
-  keys: (keyof Item)[];
-  rows: Item[keyof Item][][];
-}
-
-function tablify<Item extends {}>(items: Item[]): Table<Item> {
-  let keys = Object.keys(items[0]) as (keyof Item)[];
-  let rows = items.map((item) => keys.map((key) => item[key]));
-  return { keys, rows };
 }
 
 // Run main.

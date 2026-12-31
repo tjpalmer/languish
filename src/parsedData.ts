@@ -1,37 +1,77 @@
-// 1:1 port of index.ts from the non-preact version
-import tables from "data.json";
+import data from "./data.json";
+import colorChoice from "./colors.json";
 import { murmur3 } from "murmurhash-js";
+import { palette } from "./palette";
 
-export interface CoreMetrics {
-  issues: number;
-  pulls: number;
-  stars: number;
-  soQuestions: number;
-}
-
-// TODO Weed out bots somehow. Maybe look for users with most GH events???
-export const defaultWeights: CoreMetrics = Object.freeze({
-  issues: 0, // bogus repos maybe on bots seem to be affecting this
-  pulls: 0, // bots affect some langauges more than others
-  stars: 1,
-  soQuestions: 1,
-});
-
-export type CoreMetricTexts = {
-  [key in keyof CoreMetrics]: string;
+// Metrics by key, in the order listed. Only those in the data are offered.
+// The new GitHub search counts come first. The old ones aren't updated any
+// more, but stay selectable, with keys kept for old permalinks.
+const metricInfo: { [key: string]: MetricInfo } = {
+  issuesCommented: {
+    label: "GitHub issues (commented)",
+    short: "issues (commented)",
+    info: "Issues created, with at least one comment",
+  },
+  prsCommented: {
+    label: "GitHub PRs (commented)",
+    short: "PRs (commented)",
+    info: "Pull requests created, with at least one comment",
+  },
+  issuesDiscussed: {
+    label: "GitHub issues (3+ comments)",
+    short: "issues (3+ comments)",
+    extra: true,
+  },
+  prsDiscussed: {
+    label: "GitHub PRs (3+ comments)",
+    short: "PRs (3+ comments)",
+    extra: true,
+  },
+  issuesAll: {
+    label: "GitHub issues (all)",
+    short: "issues (all)",
+    extra: true,
+  },
+  prsAll: { label: "GitHub PRs (all)", short: "PRs (all)", extra: true },
+  issues: { label: "GH Archive issues", short: "GH Archive issues", old: true },
+  pulls: { label: "GH Archive PRs", short: "GH Archive PRs", old: true },
+  stars: { label: "GH Archive stars", short: "GH Archive stars", old: true },
+  soQuestions: {
+    label: "Stack Overflow questions",
+    short: "SO questions",
+    old: true,
+  },
 };
 
-export interface Metrics extends CoreMetrics {
-  mean: number;
+export interface MetricInfo {
+  label: string;
+  // For notes on the chart.
+  short: string;
+  info?: string;
+  // Listed only on request.
+  extra?: boolean;
+  // No longer updated.
+  old?: boolean;
 }
 
-interface DateMetrics extends Metrics {
-  date: string;
+export interface MetricRange {
+  start: string;
+  end: string;
+  zero?: 1;
 }
 
-interface Entry extends DateMetrics {
-  name: string;
-}
+type Value = number | null;
+
+export type Keyed<Item> = {
+  [key: string]: Item;
+};
+
+// Percent shares for each date, or null where missing.
+export type Series = Keyed<Value[]>;
+
+// Weights as typed, by metric key.
+export type WeightTexts = Keyed<string>;
+export type Weights = Keyed<number>;
 
 export interface Translation {
   key: string;
@@ -40,217 +80,152 @@ export interface Translation {
   wikipedia: string;
 }
 
-type Keyed<Item> = {
-  [key: string]: Item;
-};
-
 interface Data {
-  colors: { [name: string]: string };
   dates: string[];
-  entries: Keyed<Entry[]>;
-  sums: Keyed<DateMetrics>;
+  metrics: Keyed<MetricRange>;
+  values: Keyed<Keyed<Value[]>>;
+  translations: { keys: string[]; rows: string[][] };
 }
 
-export type MeanParams = {
-  entries: Keyed<Entry[]>;
-  sums: Keyed<DateMetrics>;
-  weights: CoreMetrics;
-};
+const tables = data as unknown as Data;
 
-function keepFirst<Item>(keyed: Keyed<Item[]>): Keyed<Item> {
-  return Object.assign(
-    {},
-    ...Object.keys(keyed).map((key) => {
-      return { [key]: keyed[key][0] };
-    })
-  );
-}
+export const dates = tables.dates;
 
-interface KeyOnArgs<Key extends keyof Item, Item> {
-  key: Key;
-  items: Item[];
-}
+// Available metrics, in display order.
+export const metricKeys = Object.keys(metricInfo).filter(
+  (key) => tables.metrics[key],
+);
+export const metrics = Object.fromEntries(
+  metricKeys.map((key) => [
+    key,
+    { ...metricInfo[key], ...tables.metrics[key] },
+  ]),
+) as Keyed<MetricInfo & MetricRange>;
 
-function keyOn<Key extends keyof Item, Item>(
-  args: KeyOnArgs<Key, Item>
-): Keyed<Item[]> {
-  let { key, items } = args;
-  let result = {} as Keyed<Item[]>;
-  for (let item of items) {
-    let keyVal = item[key] as unknown as string;
-    let list = result[keyVal];
-    if (!list) {
-      result[keyVal] = list = [];
+export const defaultWeights: Weights = Object.fromEntries(
+  metricKeys.map((key) => [key, key === "issuesCommented" ? 1 : 0]),
+);
+
+// Shares by metric, and whether each metric has data for each date.
+const shares = {} as Keyed<Series>;
+const hasData = {} as Keyed<boolean[]>;
+export const names = new Set<string>();
+
+function makeShares() {
+  for (const key of metricKeys) {
+    for (const name of Object.keys(tables.values[key])) names.add(name);
+  }
+  for (const key of metricKeys) {
+    const range = tables.metrics[key];
+    const offset = dates.indexOf(range.start);
+    const byName = tables.values[key];
+    const sums = dates.map(() => 0);
+    const seen = dates.map(() => false);
+    for (const values of Object.values(byName)) {
+      values.forEach((value, index) => {
+        if (value != null) {
+          sums[offset + index] += value;
+          seen[offset + index] = true;
+        }
+      });
     }
-    list.push(item);
+    // Missing is zero inside the range for old data, but missing for new.
+    const fill = range.zero ? 0 : null;
+    const inRange = (index: number) =>
+      dates[index] >= range.start && dates[index] <= range.end;
+    hasData[key] = dates.map(
+      (_, index) =>
+        (range.zero ? inRange(index) : seen[index]) && !!sums[index],
+    );
+    const series: Series = {};
+    for (const name of names) {
+      const values = byName[name];
+      if (!values && !range.zero) continue;
+      series[name] = dates.map((_, index) => {
+        if (!hasData[key][index]) return null;
+        const value = values?.[index - offset] ?? fill;
+        return value == null ? null : (100 * value) / sums[index];
+      });
+    }
+    shares[key] = series;
+  }
+}
+
+// The weighted metrics with data for each date.
+export function activeMetrics(weights: Weights) {
+  const weighted = metricKeys.filter((key) => weights[key] > 0);
+  return dates.map((_, index) => weighted.filter((key) => hasData[key][index]));
+}
+
+// One metric's shares, or for "mean" the weighted mean of shares. Each date
+// averages only the metrics with data there, with their weights scaled to
+// add to 1, so a metric starting or stopping doesn't pull others down.
+export function seriesFor(metric: string, weights: Weights): Series {
+  if (metric !== "mean") return shares[metric] ?? {};
+  const active = activeMetrics(weights);
+  const result: Series = {};
+  for (const name of names) {
+    let any = false;
+    const values = dates.map((_, index) => {
+      let sum = 0;
+      let total = 0;
+      for (const key of active[index]) {
+        const share = shares[key][name]?.[index];
+        if (share != null) {
+          sum += weights[key] * share;
+          total += weights[key];
+        }
+      }
+      if (!total) return null;
+      any = true;
+      return sum / total;
+    });
+    if (any) result[name] = values;
   }
   return result;
 }
 
-function fillDates({ dates, entries }: Data) {
-  for (let [name, points] of Object.entries(entries)) {
-    if (points.length !== dates.length) {
-      // We have the extra points to fill in.
-      let result = [];
-      let p = 0;
-      for (let date of dates) {
-        let point: Entry = points[p];
-        if (!point || point.date > date) {
-          // Missing, so fill in zeros.
-          point = Object.assign(
-            {},
-            ...Object.entries(points[0]).map(([key, value]) => {
-              if (key === "date") {
-                return { date };
-              } else {
-                return { [key]: typeof value === "number" ? 0 : value };
-              }
-            })
-          );
-          point.date = date;
-        } else {
-          // Already have a point for this date.
-          if (point.date !== date) {
-            // No details, so these can coallesce in the console.
-            // I only had these show up under a bug before, but I'd like to
-            // leave this around just in case.
-            console.warn("unrepresented date");
-          }
-          p += 1;
-        }
-        // Whether the old point or new, we have something to add in.
-        result.push(point);
-      }
-      // Replace the entries with the full list.
-      entries[name] = result;
-    }
-  }
-}
-
-function normalize({ entries, sums }: Data) {
-  let keys = Object.keys(Object.values(sums)[0]).filter(
-    (key) => key !== "date"
-  ) as (keyof Metrics)[];
-  for (let points of Object.values(entries)) {
-    for (let point of points) {
-      let sum = sums[point.date];
-      for (let key of keys) {
-        (point[key] as number) =
-          (100 * (point[key] as number)) / (sum[key] as number);
-      }
-    }
-  }
-}
-
-export function parseWeights(texts: CoreMetricTexts): CoreMetrics {
+export function parseWeights(texts: WeightTexts): Weights {
   return Object.fromEntries(
-    Object.entries(texts).map(([key, value]) => {
-      let parsed = parseFloat(value);
+    metricKeys.map((key) => {
+      let parsed = parseFloat(texts[key]);
       if (isNaN(parsed)) {
         parsed = 0;
       }
       return [key, parsed];
-    })
-  ) as unknown as Metrics;
+    }),
+  );
 }
 
-export function putMean({ entries, sums, weights }: MeanParams) {
-  const keys = Object.keys(weights) as (keyof CoreMetrics)[];
-  const weightTotal = sumOf(Object.values(weights));
-  for (const points of Object.values(entries)) {
-    for (const point of points) {
-      // TODO Use sums param to unweight missing values?
-      const sum = sumOf(keys.map((key) => weights[key] * point[key]));
-      point.mean = sum / weightTotal;
-    }
-  }
-}
-
-export function stringifyWeights(numbers: CoreMetrics): CoreMetricTexts {
+export function stringifyWeights(numbers: Weights): WeightTexts {
   return Object.fromEntries(
-    Object.entries(numbers).map(([key, value]) => [key, value.toString()])
-  ) as unknown as CoreMetricTexts;
+    Object.entries(numbers).map(([key, value]) => [key, value.toString()]),
+  );
 }
 
-function sumOf(nums: number[]): number {
-  return nums.reduce((x, y) => x + y, 0);
+// A palette slot by name, with the seed scripts/src/colors.ts picked.
+function chooseSlot(name: string) {
+  return palette[murmur3(name, colorChoice.seed) % palette.length];
 }
 
-interface Table<Key extends keyof Item, Item> {
-  keys: Key[];
-  rows: Item[Key][][];
-}
+makeShares();
 
-function tableToItems<Item, Key extends keyof Item>(
-  table: Table<Key, Item>
-): Item[] {
-  let { keys, rows } = table;
-  let items = rows.map((row) =>
-    Object.assign(
-      {},
-      ...keys.map((key, index) => {
-        return { [key]: row[index] };
-      })
-    )
-  ) as Item[];
-  return items;
-}
+const colors = Object.fromEntries(
+  [...names].map((name) => [name, chooseSlot(name).color]),
+) as Keyed<string>;
 
-export interface Color {
-  hue: number;
-  saturation: number;
-}
+// Text color on each language's color.
+const inks = Object.fromEntries(
+  [...names].map((name) => [name, chooseSlot(name).ink]),
+) as Keyed<string>;
 
-function chooseColor(name: string) {
-  // Use a handpicked seed that looks nice enough for the current top 10.
-  let hash = murmur3(name, 95);
-  let hue = (360 * ((hash >> 16) & 0xffff)) / 0xffff;
-  let saturation = 100 * (0.3 + (0.7 * (hash & 0xffff)) / 0xffff);
-  return formatColor({ hue, saturation });
-}
+const translations = Object.fromEntries(
+  tables.translations.rows.map((row) => [
+    row[0],
+    Object.fromEntries(
+      tables.translations.keys.map((key, index) => [key, row[index]]),
+    ) as unknown as Translation,
+  ]),
+) as Keyed<Translation>;
 
-function filterDate<Metrics extends DateMetrics>(items: Metrics[]): Metrics[] {
-  // This hard codes to the quarter when our GitHub data starts.
-  // Stack Overflow data starts earlier, but I don't want to rely on that
-  // independently.
-  return items.filter((item) => item.date >= "2012Q1");
-}
-
-function formatColor(color: Color) {
-  return `hsl(${color.hue}, ${color.saturation}%, 70%)`;
-}
-
-let sums = keepFirst(
-  keyOn({
-    key: "date",
-    items: filterDate(tableToItems(tables.sums as any) as DateMetrics[]),
-  })
-);
-let dates = Object.keys(sums).sort();
-let entries = keyOn({
-  key: "name",
-  items: filterDate(tableToItems(tables.items as any) as Entry[]),
-});
-let colors = Object.assign(
-  {},
-  ...Object.keys(entries).map((name) => {
-    return { [name]: chooseColor(name) };
-  })
-) as { [name: string]: string };
-let data = { colors, dates, entries, sums };
-// Normalize and mean in advance.
-normalize(data);
-putMean({ entries: data.entries, sums: data.sums, weights: defaultWeights });
-// Fill in missing data here.
-// The idea is that this code is smaller than the compressed repeated zeros
-// would be in the preprocessed data -- and not too expensive to compute.
-fillDates(data);
-
-let translations = keepFirst(
-  keyOn({
-    key: "key",
-    items: tableToItems(tables.translations as any) as Translation[],
-  })
-);
-
-export { colors, dates, entries, sums, translations };
+export { colors, inks, translations };
