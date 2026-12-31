@@ -10,6 +10,7 @@ These are the experiments behind Languish's new data, all run on 2026-12-29. Eac
 | `github-trial/` | The top-5 trial: plots, the plot script, the trial data, and the spike probe |
 | `wikipedia/` | The Wikipedia pageviews sample: fetch, summary and plot scripts, and `wiki.png` |
 | `linguist/` | Summaries from the Linguist review: `add.json` and `compare.json` |
+| `ai/` | `ai-share.mjs`, the visible-AI counter, and its first results |
 
 The fetch script for the site's data is `scripts/src/counts.ts`, not here.
 
@@ -21,6 +22,7 @@ The fetch script for the site's data is `scripts/src/counts.ts`, not here.
   - `python experiments/github-trial/plot.py` redraws the six PNGs from `counts-top5.json` and the old GH Archive data in `scripts/data/`.
   - `python experiments/github-trial/cmp.py` prints the before and after of the GoogleCodeExporter change and the shares for each comment filter.
   - `python experiments/wikipedia/fetch.py`, then `fetch_access.py`, refetch the raw pageviews into `wikipedia/raw/` (about 45 requests at 1 a second). `summarize.py` and `plot.py` then read them.
+  - `node experiments/ai/ai-share.mjs --quarters 2025Q1,2026Q3` counts visible AI (section 11).
   - `python experiments/sources/ig_summary.py languages.csv` and `ig_compare.py new.csv old.csv` read Innovation Graph CSVs.
 - Without a token, GitHub search allows 10 requests a minute. Set `GITHUB_TOKEN` for 30.
 
@@ -163,3 +165,40 @@ Details are in `sources/report.md`. In short:
   - Real, so left: MDX 2012Q1 and 2013Q3 are `twbs/bootstrap` (now counted as MDX) at Bootstrap 2 and 3; LLVM 2024Q3 is `llvm/llvm-project`; Jupyter Notebook 2023Q2 is the LLM boom and GirlScript Summer of Code; TeX 2013Q2, Vue 2015Q3 and OCaml 2013 (Real World OCaml's beta) are single real projects in small languages. Old imports with original dates, such as `p5pRT` (Perl's RT, about 200 a quarter), `gopherbot` and `sf-issues` (389 in all), are smooth or tiny.
   - Unexplained: Scala has 3,016 in 2023-05-21..25 (about 100 a day otherwise) and PowerShell 4,258 in 2020-01-21..28 (about 50 a day). Samples show many ordinary repos and authors, so there's no account to leave out.
 - **Decision:** queries also have `-author:app/github-learning-lab -author:numpy-gitbot -repo:thouis/numpy-trac-migration`, and the affected values were refetched: Python 2012, and commented issues in 2018-2022 for the 50 languages where the bot's count was at least 5% of the language's smallest quarter. Also `-author:DartBot -author:mapserver-bot -author:app/doug-piranha-bot -author:app/github-actions -label:status`. Their refetch is pending until the user runs it: commented issues for the Learning Lab languages and JSON and Markdown in 2018-2022, Dart and C in 2012-2015, and all collected languages from 2023 on (about 4.5 hours with a token).
+
+## 11. Visible AI in 2025-2026
+
+- **Question:** how much of the 2026 growth (section 9) is visible AI? And does it move language shares?
+- **Method:** run on 2026-12-30. Counts of commented issues and PRs (`comments:>0`, with the same exclusions as `counts.ts`), and the part of them that shows AI:
+  - **Agent authors:** opened by an agent account, such as `app/copilot-swe-agent`, `app/google-labs-jules`, `app/devin-ai-integration`, `app/claude`, `app/cursor` or `app/coderabbitai`.
+  - **AI commenters:** an AI app commented, via `commenter:app/<slug>`: `claude`, `coderabbitai`, `dosubot`, `copilot-swe-agent`, `chatgpt-codex-connector`, `gemini-code-assist` and others.
+  - **Markers:** text that tools add to the body from the user's own account: "Generated with Claude Code", "Codex Task", "Open in Cursor".
+  - Each group is one OR group, with `advanced_search=true`. A group can't be negated: `NOT (...)` gives 0 and `-(...)` gives 422. Negating each term works, so only positive counts are used. Qualifiers don't count toward the 256-character limit.
+- **Result, all languages:**
+
+  | Quarter | Commented issues | Visibly AI | Commented PRs | AI-made | AI-commented |
+  |---|---|---|---|---|---|
+  | 2024Q3 | 1.75M | 0.3% | | | |
+  | 2025Q1 | 1.80M | 0.5% | 3.98M | 0.2% | 4.1% |
+  | 2025Q3 | 1.79M | 1.4% | | | |
+  | 2026Q1 | 2.66M | 2.0% | 9.94M | 14.1% | 24.6% |
+  | 2026Q3 | 6.34M | 2.4% | 19.9M | 19.7% | 26.4% |
+
+  AI-made PRs are agent authors or markers.
+- **Result, per language** (share of all commented issues, with and without visible AI in both counts):
+
+  | Language | 2025Q1 | 2026Q1 | 2026Q3 | Visibly AI, 2026Q3 |
+  |---|---|---|---|---|
+  | Python | 19.0 / 18.9% | 18.7 / 18.6% | 20.2 / 20.2% | 2.4% |
+  | TypeScript | 14.4 / 14.2% | 21.7 / 21.5% | 24.9 / 24.8% | 2.8% |
+  | JavaScript | 6.7 / 6.7% | 6.3 / 6.3% | 8.1 / 8.1% | 2.1% |
+  | Rust | 4.0 / 4.0% | 6.6 / 6.6% | 9.4 / 9.4% | 3.1% |
+  | Java | 6.0 / 6.0% | 4.0 / 4.0% | 2.8 / 2.8% | 1.3% |
+
+  Taking visible AI out moves no share by more than 0.2 points. Full counts are in `ai/results-2026-12-30.md`.
+- **Verdict:**
+  - Visible AI explains little of the issue growth. Commented issues grew by 4.5M from 2025Q1 to 2026Q3, and visible AI by 145k, about 3% of it.
+  - PRs are clearly agent-driven. One in five commented PRs in 2026Q3 was made by an agent, and one in four had an AI reviewer.
+  - Most agent use is invisible to search. Agents mostly work through users' own accounts, and many tools leave no marker. So the true AI share is higher, by an unknown amount.
+- **Caveats:** the lists are a sample of known tools, not all of them. Markers can be edited out, and a few appear in quoted text. `commenter:` counts any comment, so an AI review on a human PR counts as AI-commented. Counts are of live data and drift a little.
+- **Decision:** none needed. Languish plots shares, and visible AI doesn't move them. Rerun with `node experiments/ai/ai-share.mjs --quarters 2025Q1,2026Q3 [--langs Python,Rust] [--kind issues|prs|both] [--dry-run]`. It reads the exclusions from `scripts/src/counts.ts`, takes 5 requests per quarter, language and kind, and prints a Markdown table. `--dry-run` prints the queries only.
