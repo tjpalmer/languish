@@ -1,6 +1,14 @@
 import { createSignal, Show } from "solid-js";
 import { parseWeights } from "../parsedData";
-import { metric, scale, selectedLangs, weights } from "../state";
+import {
+  metric,
+  metricsOn,
+  range,
+  rangeText,
+  scale,
+  selectedLangs,
+  weights,
+} from "../state";
 import "../styles/Header.css";
 
 const Header = () => {
@@ -16,10 +24,13 @@ const Header = () => {
         customWeights.append(key, String(value));
       });
       params.append("weights", customWeights.toString());
+      params.append("on", [...metricsOn()].join(","));
     }
     if (scale() !== "linear") {
       params.append("yscale", scale());
     }
+    const x = rangeText(range());
+    if (x) params.append("x", x);
     params.append("names", names.join(","));
 
     const url = new URL(window.location.href);

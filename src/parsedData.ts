@@ -33,6 +33,13 @@ const metricInfo: { [key: string]: MetricInfo } = {
     extra: true,
   },
   prsAll: { label: "GitHub PRs (all)", short: "PRs (all)", extra: true },
+  igDevelopers: {
+    label: "GitHub developers (Innovation Graph)",
+    short: "IG developers",
+    info:
+      "Developers who pushed code, summed over economies, from the GitHub " +
+      "Innovation Graph. Lags about a quarter; undercounts small languages.",
+  },
   issues: { label: "GH Archive issues", short: "GH Archive issues", old: true },
   pulls: { label: "GH Archive PRs", short: "GH Archive PRs", old: true },
   stars: { label: "GH Archive stars", short: "GH Archive stars", old: true },
@@ -102,9 +109,19 @@ export const metrics = Object.fromEntries(
   ]),
 ) as Keyed<MetricInfo & MetricRange>;
 
+// Each metric starts at weight 1, with only commented issues switched on.
 export const defaultWeights: Weights = Object.fromEntries(
-  metricKeys.map((key) => [key, key === "issuesCommented" ? 1 : 0]),
+  metricKeys.map((key) => [key, 1]),
 );
+export const defaultOn = new Set(["issuesCommented"]);
+
+// Weights as typed, with metrics switched off counted as 0.
+export function weightsOn(texts: WeightTexts, on: Set<string>): Weights {
+  const parsed = parseWeights(texts);
+  return Object.fromEntries(
+    metricKeys.map((key) => [key, on.has(key) ? parsed[key] : 0]),
+  );
+}
 
 // Shares by metric, and whether each metric has data for each date.
 const shares = {} as Keyed<Series>;

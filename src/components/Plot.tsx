@@ -10,24 +10,29 @@ import {
   Scale as ChartScale,
   Tooltip,
 } from "chart.js";
-import { createEffect } from "solid-js";
+import { createEffect, onCleanup, Show } from "solid-js";
 import { trimTrailingFloat } from "../helpers";
 import {
   activeMetrics,
   colors,
   dates,
   metrics,
-  parseWeights,
   Series,
+  Weights,
 } from "../parsedData";
 import {
   highlighted,
   metric,
+  range,
+  rangeText,
   Scale,
   scale,
   selectedLangs,
   series,
-  weights,
+  usedWeights,
+  zoomBack,
+  zoomFull,
+  zoomTo,
 } from "../state";
 
 // Chart.js 2's log scale, which plots zeros along the bottom with a 0 tick
@@ -46,8 +51,13 @@ class ZeroLogScale extends LogarithmicScale {
 
   determineDataLimits() {
     const { min, max } = this.getMinMax(true);
+    // Only what's in view on x counts, as getMinMax does.
+    const [lo, hi] = range() ?? [0, dates.length - 1];
     const positives = this.getMatchingVisibleMetas().flatMap((meta) =>
-      meta._parsed.map((point: any) => point.y).filter((y) => y > 0),
+      meta._parsed
+        .filter((point: any) => point.x >= lo && point.x <= hi)
+        .map((point: any) => point.y)
+        .filter((y) => y > 0),
     );
     this.min = Number.isFinite(min) ? Math.max(0, min) : 0;
     this.max = Number.isFinite(max) ? max : 0;
@@ -132,9 +142,9 @@ interface Mark {
 
 let marks: Mark[] = [];
 
-function findMarks(metric: string, weightTexts: { [key: string]: string }) {
+function findMarks(metric: string, weights: Weights) {
   if (metric !== "mean") return [];
-  const active = activeMetrics(parseWeights(weightTexts));
+  const active = activeMetrics(weights);
   const result: Mark[] = [];
   for (let index = 1; index < dates.length; index += 1) {
     const before = active[index - 1];
@@ -166,7 +176,9 @@ const markPlugin = {
     ctx.font = "12px sans-serif";
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1;
+    const [lo, hi] = range() ?? [0, dates.length - 1];
     for (const mark of marks) {
+      if (mark.index <= lo || mark.index > hi) continue;
       const left = x.getPixelForValue(mark.index - 1);
       const pos = (left + x.getPixelForValue(mark.index)) / 2;
       ctx.beginPath();
@@ -224,7 +236,7 @@ const zeroLineColor = "rgba(0, 0, 0, 0.25)";
 Chart.defaults.scale.grid.tickLength = 10;
 Chart.defaults.scale.ticks.padding = 0;
 
-function createChart(canvas: HTMLCanvasElement) {
+function createChart(canvas: HTMLCanvasElement, afterLayout: () => void) {
   return new Chart<"line", number[], string>(canvas, {
     data: {
       datasets: [],
@@ -241,7 +253,8 @@ function createChart(canvas: HTMLCanvasElement) {
         mode: "dataset",
       },
       // Chart.js 2 didn't pad for line widths, which shifted on highlight.
-      layout: { autoPadding: false },
+      // The bottom padding keeps the x labels' descenders in the canvas.
+      layout: { autoPadding: false, padding: { bottom: 6 } },
       maintainAspectRatio: false,
       responsive: true,
       scales: {
@@ -249,15 +262,14 @@ function createChart(canvas: HTMLCanvasElement) {
           ticks: {
             // Chart.js 2 kept every tick here, since most labels are empty.
             autoSkip: false,
-            callback: (_value, index) => {
-              const date = dates[index];
-              return date.includes("Q1") ? date.replace("Q1", "") : "";
+            callback: (value) => {
+              const date = dates[Number(value)];
+              if (date.includes("Q1")) return date.replace("Q1", "");
+              // Short ranges label each quarter.
+              const [lo, hi] = range() ?? [0, dates.length - 1];
+              return hi - lo < 12 ? date.slice(4) : "";
             },
             color: "white",
-          },
-          // Chart.js 2 sized the axes a bit differently.
-          afterFit: (axis) => {
-            axis.height -= 4;
           },
         },
         y: {
@@ -295,20 +307,92 @@ function createChart(canvas: HTMLCanvasElement) {
         },
       },
     },
+    plugins: [{ id: "zoomLayout", afterLayout }],
     type: "line",
   });
 }
 
+// Drags shorter than this are clicks or hovers, not zooms.
+const dragMin = 6;
+
 const Plot = () => {
   let canvas!: HTMLCanvasElement;
+  let windowBox!: HTMLDivElement;
+  let controls!: HTMLDivElement;
   let chart: ReturnType<typeof createChart> | undefined;
-  const getChart = () => (chart ??= createChart(canvas));
+  const getChart = () => (chart ??= createChart(canvas, () => place()));
+
+  // Keeps the zoom controls just above the x axis.
+  const place = () => {
+    if (!chart || !controls) return;
+    controls.style.bottom = `${chart.height - chart.chartArea.bottom + 6}px`;
+    controls.style.right = `${chart.width - chart.chartArea.right + 6}px`;
+  };
+
+  // Drag along x to draw a window of whole quarters, and zoom to it on release.
+  let drag: { id: number; from: number; on: boolean } | undefined;
+  const snapped = (clientX: number) => {
+    const x = getChart().scales.x;
+    const px = clientX - canvas.getBoundingClientRect().left;
+    const index = x.getValueForPixel(px) ?? 0;
+    return Math.min(Math.max(index, x.min), x.max);
+  };
+  const span = (clientX: number) => {
+    const a = snapped(drag!.from);
+    const b = snapped(clientX);
+    return [Math.min(a, b), Math.max(a, b)] as [number, number];
+  };
+  const onDown = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    drag = { id: event.pointerId, from: event.clientX, on: false };
+  };
+  const onMove = (event: PointerEvent) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag.on) {
+      if (Math.abs(event.clientX - drag.from) < dragMin) return;
+      drag.on = true;
+      canvas.setPointerCapture(event.pointerId);
+    }
+    const chart = getChart();
+    const x = chart.scales.x;
+    const [lo, hi] = span(event.clientX);
+    // Shade from half a quarter before to half after, as the snap takes it.
+    const half = (x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 || 0;
+    const left = Math.max(x.getPixelForValue(lo) - Math.abs(half), x.left);
+    const right = Math.min(x.getPixelForValue(hi) + Math.abs(half), x.right);
+    Object.assign(windowBox.style, {
+      display: "block",
+      left: `${left}px`,
+      width: `${right - left}px`,
+      top: `${chart.chartArea.top}px`,
+      height: `${chart.chartArea.height}px`,
+    });
+  };
+  const onUp = (event: PointerEvent) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const next = drag.on ? span(event.clientX) : undefined;
+    drag = undefined;
+    windowBox.style.display = "none";
+    if (next && next[1] > next[0]) zoomTo(next);
+  };
+  const onCancel = () => {
+    drag = undefined;
+    windowBox.style.display = "none";
+  };
+  const onKey = (event: KeyboardEvent) => {
+    const tag = (event.target as HTMLElement)?.tagName;
+    if (event.key === "Escape" && tag !== "INPUT" && tag !== "TEXTAREA") {
+      zoomBack();
+    }
+  };
+  window.addEventListener("keydown", onKey);
+  onCleanup(() => window.removeEventListener("keydown", onKey));
 
   // react to changes in the selections or metric
   createEffect(
     () => ({
       metric: metric(),
-      weights: weights(),
+      weights: usedWeights(),
       series: series(),
       selected: selectedLangs(),
     }),
@@ -336,6 +420,13 @@ const Plot = () => {
     },
   );
 
+  createEffect(range, (range) => {
+    const chart = getChart();
+    chart.options.scales!.x!.min = range?.[0];
+    chart.options.scales!.x!.max = range?.[1];
+    chart.update();
+  });
+
   createEffect(scale, (scale) => {
     const chart = getChart();
     chart.options.scales!.y!.type = chartJsScale(scale);
@@ -354,7 +445,32 @@ const Plot = () => {
   return (
     <div class="plot">
       <div class="plotBox">
-        <canvas ref={canvas}></canvas>
+        <canvas
+          ref={canvas}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onCancel}
+          onDblClick={() => zoomBack()}
+        ></canvas>
+        <div class="zoomWindow" ref={windowBox}></div>
+        <Show when={range()}>
+          <div
+            class="zoomControls"
+            ref={(el) => {
+              controls = el;
+              place();
+            }}
+          >
+            <span class="zoomRange">
+              {rangeText(range())?.replace("-", "–")}
+            </span>
+            <button onClick={() => zoomBack()} title="Back (Esc)">
+              ‹ Back
+            </button>
+            <button onClick={() => zoomFull()}>Full range</button>
+          </div>
+        </Show>
       </div>
       <div class="xAxis">
         <div class="xLabel interactive"></div>

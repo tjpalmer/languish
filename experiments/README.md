@@ -202,3 +202,9 @@ Details are in `sources/report.md`. In short:
   - Most agent use is invisible to search. Agents mostly work through users' own accounts, and many tools leave no marker. So the true AI share is higher, by an unknown amount.
 - **Caveats:** the lists are a sample of known tools, not all of them. Markers can be edited out, and a few appear in quoted text. `commenter:` counts any comment, so an AI review on a human PR counts as AI-commented. Counts are of live data and drift a little.
 - **Decision:** none needed. Languish plots shares, and visible AI doesn't move them. Rerun with `node experiments/ai/ai-share.mjs --quarters 2025Q1,2026Q3 [--langs Python,Rust] [--kind issues|prs|both] [--dry-run]`. It reads the exclusions from `scripts/src/counts.ts`, takes 5 requests per quarter, language and kind, and prints a Markdown table. `--dry-run` prints the queries only.
+
+## 12. Innovation Graph developers
+
+- **What:** the optional metric "GitHub developers (Innovation Graph)" sums, per language and quarter, the Innovation Graph's unique developers who pushed code, over all economies (`scripts/src/ig.ts`). The "EU" row is an aggregate of other rows and is skipped. No population scaling.
+- **Undercount:** the source leaves out cells under 100 developers per economy. A big language loses little, but a small one spread over many economies can lose most of its count, or vanish. In 2026Q2, 363 of the site's languages have a value (the smallest sum is 104), against 433 with commented issues. So small languages' shares here run low, and this metric is best for comparing large ones.
+- **Lag:** data starts in 2020Q1 and runs about a quarter behind GitHub search, so it's off by default. Switched on, the mean leaves it out of the quarters it hasn't reached yet, with a dashed line where it stops.

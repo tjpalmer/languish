@@ -212,11 +212,49 @@ html {
 
 .plotBox canvas {
   position: absolute;
+  /* Horizontal drags zoom, so touch only scrolls vertically here. */
+  touch-action: pan-y;
 }
 
 .plotBox {
   flex: 1 1 auto;
   position: relative;
+}
+
+.zoomWindow {
+  background: rgba(255, 255, 255, 0.12);
+  border-left: 1px solid rgba(255, 255, 255, 0.4);
+  border-right: 1px solid rgba(255, 255, 255, 0.4);
+  display: none;
+  pointer-events: none;
+  position: absolute;
+}
+
+.zoomControls {
+  align-items: center;
+  display: flex;
+  font-size: 12px;
+  gap: 4px;
+  position: absolute;
+}
+
+.zoomRange {
+  color: rgba(255, 255, 255, 0.6);
+  margin-right: 2px;
+}
+
+.zoomControls button {
+  background: rgba(51, 51, 51, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 0.2em;
+  color: white;
+  cursor: pointer;
+  font: inherit;
+  padding: 1px 6px;
+}
+
+.zoomControls button:hover {
+  border-color: white;
 }
 
 .query {
@@ -375,6 +413,19 @@ html {
 .weight input {
   text-align: center;
   width: 2em;
+}
+
+.weight.off {
+  opacity: 0.4;
+}
+
+.metricOn {
+  accent-color: #aab;
+  cursor: pointer;
+  font-size: inherit;
+  height: 0.7em;
+  margin: 0 0.3em 0 0;
+  width: 0.7em;
 }
 
 .yMetricsList .range {

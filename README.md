@@ -19,7 +19,7 @@
 - Provides metrics for many languages
 - Links to GitHub topics and trending repos by language
 - Can permalink to Languish configured selections and metric
-- Less than 250 KB (including data) and only 6 HTTP requests
+- Less than 275 KB (including data) and only 6 HTTP requests
 - *Limitation:* Works on my phone, but not carefully tailored for mobile
 
 
@@ -28,8 +28,10 @@
 - Each value is a language's share of a quarter, so overall growth cancels out
 - Sources:
   - **GitHub search** (current): issues and pull requests created each quarter, per language, with bots and bulk imports left out. Fetched by `scripts/src/counts.ts` into `scripts/data/counts.json`. Commented issues and commented PRs are shown; raw and 3+ comment counts appear under "More metrics" once fetched.
+  - **[GitHub Innovation Graph](https://github.com/github/innovationgraph)** (CC0-1.0, 2020Q1 on, about a quarter behind; off by default): developers who pushed code per language, summed over economies. Refresh with `npm run ig`, which fetches `data/languages.csv` into `scripts/data/ig.json` (or `npm run ig -- path/to/languages.csv` for a downloaded copy), then `npm run build`. It undercounts small languages ([section 12](experiments/README.md#12-innovation-graph-developers)).
   - **GH Archive** issues, PRs and stars, and **Stack Overflow** questions (old, to 2025Q2): still selectable, but no longer updated
 - `scripts/src/merge.ts` merges these into the site's data. Values not fetched yet stay missing, not zero, and a quarter of a new metric shows only once nearly all collected languages have it.
+- Each metric in the mean has a checkbox: unchecked counts as weight 0 but keeps its weight for when it's checked again.
 - The mean averages, for each quarter, only the weighted metrics with data there, so a metric starting or stopping doesn't drag the rest down. Dashed lines on the chart mark where the mix changes.
 - Counts rise sharply in 2026, with AI agents. Visible AI is only about 2% of commented issues, and taking it out barely moves shares ([section 11](experiments/README.md#11-visible-ai-in-2025-2026)).
 - [Data experiments](experiments/README.md): why the new data comes from GitHub issue search, and what was tried and left out
@@ -40,6 +42,7 @@
 - Uses icons from [Feather Icons](https://feathericons.com/) and [Font Awesome](https://fontawesome.com/), via [IcoMoon](https://icomoon.io/)
 - Uses dependencies as specified in the package.json file
 - Please see their respective licenses
+- Uses developer counts from the [GitHub Innovation Graph](https://github.com/github/innovationgraph) (CC0-1.0)
 - Previously used data from [GitHut 2.0](https://madnight.github.io/githut/) and still bases some queries and analysis from here
 
 

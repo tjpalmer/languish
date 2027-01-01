@@ -4,6 +4,9 @@
 // - counts.json, from counts.ts: GitHub issue and PR search counts per
 //   language and quarter. A missing value (null, or no row) wasn't fetched
 //   yet, so it stays missing rather than zero.
+// - ig.json, from ig.ts: GitHub Innovation Graph developers per language and
+//   quarter, summed over economies. Only languages in keys.csv are kept, and
+//   a missing value stays missing.
 // - The old GH Archive and Stack Overflow files, no longer updated. Those
 //   list only nonzero counts, so a missing value there is zero.
 //
@@ -15,7 +18,7 @@
 //   values: { metric: { language: (count | null)[] } }
 //   translations: keys.csv's name and link columns, as a table
 
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 
 const DIR = "./scripts/data";
@@ -133,6 +136,26 @@ function main() {
     // Shown names that merge keys, like Sass/SCSS, need every part.
     dropPartial(series, counts.rows, index);
     add(key, series, dates, false);
+  }
+  // Innovation Graph developers, for languages in keys.csv.
+  let igFile = join(DIR, "ig.json");
+  if (existsSync(igFile)) {
+    let ig = JSON.parse(readFileSync(igFile).toString());
+    let known = new Set(keys.rows.map((row) => row[0]));
+    let series = newSeries();
+    let dates = new Set<string>();
+    for (let [name, date, value] of ig.rows) {
+      if (!known.has(name) && !known.has(canonicalNames[name])) continue;
+      dates.add(date);
+      addValue(series, name, date, value);
+    }
+    add("igDevelopers", series, [...dates], false);
+    // Three significant digits are plenty for shares and keep the data small.
+    for (let list of Object.values(values.igDevelopers ?? {})) {
+      list.forEach((value, index) => {
+        if (value) list[index] = Number(value.toPrecision(3));
+      });
+    }
   }
   // Old data, where missing means zero.
   for (let [key, file] of Object.entries(OLD_FILES)) {

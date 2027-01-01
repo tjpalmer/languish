@@ -1,14 +1,17 @@
 import { createSignal, For, Show } from "solid-js";
 import { objectEntries } from "../helpers";
-import { metricKeys, metrics, parseWeights } from "../parsedData";
+import { metricKeys, metrics } from "../parsedData";
 import {
   changeMetric,
   changeScale,
   changeWeight,
   metric,
+  metricsOn,
   Scale,
   scale,
+  toggleMetricOn,
   toggleMetricsAreExpanded,
+  usedWeights,
   weights,
 } from "../state";
 
@@ -30,10 +33,21 @@ const scales: { [k in Scale]: string } = {
   log: "Log",
 };
 
+// A switch for whether the mean uses the metric, then its weight there.
 function renderWeight(key: string) {
   return (
     <>
-      <label class="weight" title={`${label(key)} weight for mean`}>
+      <input
+        class="metricOn"
+        type="checkbox"
+        checked={metricsOn().has(key)}
+        onChange={() => toggleMetricOn(key)}
+        title={`Use ${label(key)} in the mean`}
+      />
+      <label
+        class={["weight", { off: !metricsOn().has(key) }]}
+        title={`${label(key)} weight for mean`}
+      >
         <input
           onInput={(e) => changeWeight(key, e.currentTarget.value)}
           value={weights()[key]}
@@ -46,9 +60,7 @@ function renderWeight(key: string) {
 // Extra metrics stay hidden unless asked for or in use.
 const extraInUse = () =>
   metricKeys.some(
-    (key) =>
-      metrics[key].extra &&
-      (metric() === key || parseWeights(weights())[key] > 0),
+    (key) => metrics[key].extra && (metric() === key || usedWeights()[key] > 0),
   );
 
 const Metric = () => {

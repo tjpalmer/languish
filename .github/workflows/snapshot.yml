@@ -1,0 +1,57 @@
+name: Snapshot
+
+# Quarterly snapshot of recently active repositories per language. GitHub and
+# GitLab only filter on the latest push or activity, so this must run right
+# after each quarter ends. Opens a pull request for review.
+
+on:
+  schedule:
+    - cron: "0 6 1 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      quarter:
+        description: Quarter such as 2026Q4 (default is the one just ended)
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Take snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional repository secret (read_api); without it GitLab is skipped.
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          QUARTER: ${{ inputs.quarter }}
+        run: node scripts/src/snapshot.ts ${QUARTER:+--quarter "$QUARTER"}
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          file=$(git ls-files --others --modified scripts/data/snapshots | head -1)
+          if [ -z "$file" ]; then echo "No snapshot changes"; exit 0; fi
+          quarter=$(basename "$file" .json)
+          branch="snapshot-$quarter-$GITHUB_RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add scripts/data/snapshots
+          git commit -m "Add $quarter activity snapshot"
+          git push origin "$branch"
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+            --title "Add $quarter activity snapshot" \
+            --body "Quarterly snapshot from scripts/src/snapshot.ts (run $GITHUB_RUN_ID). Review the counts, then merge."
