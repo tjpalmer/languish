@@ -22,9 +22,9 @@ function label(key: string) {
 // Each metric's date range, shown under its name.
 function range(key: string) {
   const info = metrics[key];
-  return info.old
-    ? `to ${info.end}, no longer updated`
-    : `${info.start}–${info.end}`;
+  if (info.old) return `to ${info.end}, no longer updated`;
+  if (info.snapshot) return `${info.start} on (quarterly snapshots)`;
+  return `${info.start}–${info.end}`;
 }
 
 // map of available scales to human readable strings

@@ -7,6 +7,9 @@
 // - ig.json, from ig.ts: GitHub Innovation Graph developers per language and
 //   quarter, summed over economies. Only languages in keys.csv are kept, and
 //   a missing value stays missing.
+// - snapshots/YYYYQN.json, from snapshot.ts: GitHub repos with 5+ stars
+//   last pushed in the quarter, one file per quarter. A quarter without a
+//   file stays missing.
 // - The old GH Archive and Stack Overflow files, no longer updated. Those
 //   list only nonzero counts, so a missing value there is zero.
 //
@@ -18,7 +21,7 @@
 //   values: { metric: { language: (count | null)[] } }
 //   translations: keys.csv's name and link columns, as a table
 
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { join } from "path";
 
 const DIR = "./scripts/data";
@@ -156,6 +159,24 @@ function main() {
         if (value) list[index] = Number(value.toPrecision(3));
       });
     }
+  }
+  // Quarterly snapshots of active starred repos, one file per quarter.
+  let snapDir = join(DIR, "snapshots");
+  if (existsSync(snapDir)) {
+    let series = newSeries();
+    let dates = [] as string[];
+    for (let file of readdirSync(snapDir)) {
+      if (!/^\d{4}Q[1-4]\.json$/.test(file)) continue;
+      let snap = JSON.parse(readFileSync(join(snapDir, file)).toString());
+      let entries = Object.entries(snap.languages as { [name: string]: any });
+      let have = entries.filter(([, item]) => item.ghStars5 != null);
+      if (have.length < MIN_COVERAGE * collected) continue;
+      dates.push(snap.quarter);
+      for (let [name, item] of have) {
+        addValue(series, name, snap.quarter, item.ghStars5);
+      }
+    }
+    add("ghStars5", series, dates, false);
   }
   // Old data, where missing means zero.
   for (let [key, file] of Object.entries(OLD_FILES)) {

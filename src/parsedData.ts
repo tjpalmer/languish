@@ -40,6 +40,14 @@ const metricInfo: { [key: string]: MetricInfo } = {
       "Developers who pushed code, summed over economies, from the GitHub " +
       "Innovation Graph. Lags about a quarter; undercounts small languages.",
   },
+  ghStars5: {
+    label: "GitHub repos, 5+ stars, active",
+    short: "active repos",
+    info:
+      "Repositories with 5+ stars whose last push was in the quarter, " +
+      "snapshotted just after each quarter ends.",
+    snapshot: true,
+  },
   issues: { label: "GH Archive issues", short: "GH Archive issues", old: true },
   pulls: { label: "GH Archive PRs", short: "GH Archive PRs", old: true },
   stars: { label: "GH Archive stars", short: "GH Archive stars", old: true },
@@ -59,6 +67,8 @@ export interface MetricInfo {
   extra?: boolean;
   // No longer updated.
   old?: boolean;
+  // Taken quarterly from then on, not fetchable for past quarters.
+  snapshot?: boolean;
 }
 
 export interface MetricRange {
