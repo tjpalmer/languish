@@ -259,6 +259,8 @@ function createChart(canvas: HTMLCanvasElement, afterLayout: () => void) {
       responsive: true,
       scales: {
         x: {
+          // Half a quarter of room each side keeps edge points whole.
+          offset: true,
           ticks: {
             // Chart.js 2 kept every tick here, since most labels are empty.
             autoSkip: false,

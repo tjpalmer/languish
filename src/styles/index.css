@@ -367,7 +367,11 @@ html {
   margin-bottom: 0.2em;
 }
 
+/* Smaller, wrapping names keep the panel narrow beside the plot. */
 .yMetricsList .metric {
+  font-size: 0.8em;
+  line-height: 1.15;
+  max-width: 11em;
   padding: 0.2em;
 }
 
@@ -378,8 +382,8 @@ html {
 
 .yOptions {
   display: none;
-  padding: 1em;
-  padding-right: 0.5em;
+  padding: 0.5em;
+  padding-right: 0.3em;
   position: relative;
 }
 
@@ -395,7 +399,9 @@ html {
 
 .yOptionsBox ul {
   cursor: default;
+  list-style: none;
   margin: 0;
+  padding: 0;
 }
 
 .yOptionsExpanded .yLabelArrow:before {
@@ -412,7 +418,7 @@ html {
 
 .weight input {
   text-align: center;
-  width: 2em;
+  width: 1.5em;
 }
 
 .weight.off {
@@ -431,7 +437,7 @@ html {
 .yMetricsList .range {
   color: #999;
   display: block;
-  font-size: 0.55em;
+  font-size: 0.65em;
 }
 
 .yMetricsList .range.old {

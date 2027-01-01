@@ -1,5 +1,12 @@
-import { translations } from "../parsedData";
-import { Lang, setHighlighted, toggleSelected } from "../state";
+import { dates, translations } from "../parsedData";
+import {
+  Lang,
+  range,
+  rankIndices,
+  series,
+  setHighlighted,
+  toggleSelected,
+} from "../state";
 
 const customNames: { [key: string]: string } = {
   raku: "perl 6",
@@ -47,6 +54,10 @@ function links(name: string) {
 const LangItem = (props: { lang: Lang; selected: boolean }) => {
   const link = () => links(props.lang.name);
   const diff = () => props.lang.diff;
+  const since = () => {
+    const [end, old] = rankIndices(series(), range());
+    return `Rank in ${dates[end]}, change since ${dates[old]}`;
+  };
 
   return (
     <tr
@@ -98,7 +109,7 @@ const LangItem = (props: { lang: Lang; selected: boolean }) => {
           </a>
         </div>
       </td>
-      <td class="change" title="Change in rank vs 1 year earlier">
+      <td class="change" title={since()}>
         {diff() > 0 ? "+" : ""}
         {diff() !== 0 ? diff() : ""}
       </td>

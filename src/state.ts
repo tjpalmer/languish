@@ -52,9 +52,19 @@ export function lastIndex(series: Series) {
   return last;
 }
 
-// Ranks languages at the last date with data, leaving out those with none.
-function constructList(series: Series): Lang[] {
-  const last = lastIndex(series);
+// The date indices ranks use: the window's last date with data, and a year
+// (4 quarters) before it, or the window's start if that's later.
+export function rankIndices(series: Series, range: Range) {
+  const [lo, hi] = range ?? [0, dates.length - 1];
+  const end = Math.min(hi, lastIndex(series));
+  const old = end - 4 >= lo || lo >= end ? end - 4 : lo;
+  return [end, old];
+}
+
+// Ranks languages at the view's last date with data, leaving out those with
+// none anywhere.
+function constructList(series: Series, range: Range): Lang[] {
+  const [last, then] = rankIndices(series, range);
   const names = Object.keys(series).filter((name) =>
     series[name].some((value) => value),
   );
@@ -87,10 +97,9 @@ function constructList(series: Series): Lang[] {
     return ranks;
   };
 
-  // 4 quarters before is 1 year back.
   const currentRanks = getRanks(last);
   if (!currentRanks.length) return [];
-  const oldRanks = getRanks(last - 4);
+  const oldRanks = getRanks(then);
   const oldRanksMap: { [k: string]: number } = oldRanks.reduce(
     (prev, curr) => ({ ...prev, [curr.name]: curr.rank }),
     {},
@@ -129,7 +138,7 @@ function initialState() {
   let trimmed = false;
   let range: Range;
   let series = computeSeries(metric, weights, on);
-  let langList = constructList(series);
+  let langList = constructList(series, range);
   let selected = topNames(langList);
   // do it only if theres any hash in uri
   if (window.location.hash) {
@@ -154,7 +163,7 @@ function initialState() {
     scale = (params.get("yscale") as Scale) || scale;
     range = parseRange(params.get("x"));
     series = computeSeries(metric, weights, on);
-    langList = constructList(series);
+    langList = constructList(series, range);
     // set the names if they exist
     const names = new Set(params.get("names")?.split(","));
     if (names.size !== 0) {
@@ -201,22 +210,26 @@ export const [range, setRange] = createSignal<Range>(init.range);
 // Earlier ranges, for going back; a permalink's range starts with full.
 let rangeStack: Range[] = init.range ? [undefined] : [];
 
+// Ranks follow the view.
+function view(next: Range) {
+  setRange(next);
+  setLangList(constructList(series(), next));
+  wipeHash();
+}
+
 export function zoomTo(next: [number, number]) {
   rangeStack.push(range());
-  setRange(next);
-  wipeHash();
+  view(next);
 }
 
 export function zoomBack() {
   if (!range()) return;
-  setRange(rangeStack.pop());
-  wipeHash();
+  view(rangeStack.pop());
 }
 
 export function zoomFull() {
   rangeStack = [];
-  setRange(undefined);
-  wipeHash();
+  view(undefined);
 }
 
 export function updateSearchTerm(term: string) {
@@ -248,7 +261,7 @@ export function resetList() {
 function updateSeries(metric: string, weights: WeightTexts, on: Set<string>) {
   const next = computeSeries(metric, weights, on);
   setSeries(() => next);
-  setLangList(constructList(next));
+  setLangList(constructList(next, range()));
 }
 
 export function changeMetric(next: string) {
